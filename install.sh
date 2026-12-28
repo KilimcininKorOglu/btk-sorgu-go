@@ -305,6 +305,8 @@ maybeSetupTLS() {
 
 	if [[ -z "${DOMAIN}" && -t 0 ]]; then
 		read -r -p "Domain adı (örn. sorgu.example.com): " DOMAIN
+		# certbot needs a server_name that matches the domain entered here
+		[[ -z "${DOMAIN}" ]] || setupNginx
 	fi
 	[[ -n "${DOMAIN}" ]] || {
 		warn "DOMAIN belirtilmedi, SSL atlanıyor."
