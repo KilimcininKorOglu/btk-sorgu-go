@@ -349,16 +349,32 @@ func TestHandleCheckOptionsCORS(t *testing.T) {
 	}
 }
 
-// TestHandleCheckOversizedBody verifies MaxBytesReader rejects a large POST body
+// TestHandleCheckOversizedBody verifies a POST body above 1024 bytes is rejected and one of
+// exactly 1024 bytes is not. The domain is valid, so only the size can cause the rejection.
 func TestHandleCheckOversizedBody(t *testing.T) {
-	big := `{"domain":"` + strings.Repeat("a", 2048) + `"}`
-	req := httptest.NewRequest(http.MethodPost, "/check", strings.NewReader(big))
-	req.Header.Set("Content-Type", "application/json")
-	rec := httptest.NewRecorder()
-	handleCheck(rec, req)
+	server := startFakeDNS(t, always(fakeAnswer{ips: []string{"192.0.2.1"}}))
+	useConfig(t, &Config{DNSServers: []string{server.addr}})
+	post := func(size int) (int, string) {
+		t.Helper()
+		start, end := `{"domain":"example.com"`, `}`
+		body := start + strings.Repeat(" ", size-len(start)-len(end)) + end
+		rec := httptest.NewRecorder()
+		handleCheck(rec, httptest.NewRequest(http.MethodPost, "/check", strings.NewReader(body)))
+		var resp DNSResponse
+		if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil {
+			t.Fatalf("decode the response: %v", err)
+		}
+		return rec.Code, resp.ErrorCode
+	}
 
-	if rec.Code != http.StatusBadRequest {
-		t.Errorf("büyük gövde kodu = %d, want 400", rec.Code)
+	if code, errorCode := post(1025); code != http.StatusBadRequest || errorCode != "invalid_json" {
+		t.Errorf("1025 bytes = %d %q, want 400 invalid_json", code, errorCode)
+	}
+	if asked := server.asked(); len(asked) != 0 {
+		t.Errorf("a rejected body caused DNS queries: %v", asked)
+	}
+	if code, errorCode := post(1024); code != http.StatusOK {
+		t.Errorf("1024 bytes = %d %q, want 200", code, errorCode)
 	}
 }
 
