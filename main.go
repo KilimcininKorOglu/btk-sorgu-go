@@ -2,21 +2,28 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
+	"math"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/signal"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
 
 	"github.com/joho/godotenv"
+	"golang.org/x/net/dns/dnsmessage"
 )
 
 // Build variables (injected via ldflags)
@@ -222,6 +229,11 @@ func checkDomain(domain string) DNSResponse {
 	// Try the BTK DNS servers (from config)
 	for _, dnsServer := range config.GetDNSServers() {
 		ips, err := resolveDNS(domain, dnsServer)
+		if errors.Is(err, errDomainNotFound) {
+			// The server answered, so another server is not asked
+			lastError = err
+			break
+		}
 		if err != nil {
 			lastError = err
 			continue
@@ -263,27 +275,211 @@ func checkDomain(domain string) DNSResponse {
 	return response
 }
 
-// resolveDNS resolves the domain through the given DNS server
-func resolveDNS(domain, dnsServer string) ([]string, error) {
-	resolver := &net.Resolver{
-		PreferGo: true,
-		Dial: func(ctx context.Context, network, address string) (net.Conn, error) {
-			d := net.Dialer{
-				Timeout: 5 * time.Second,
-			}
-			return d.DialContext(ctx, "udp", dnsServer)
-		},
-	}
+// errDomainNotFound reports that the DNS server answered and the domain has no address
+var errDomainNotFound = errors.New("no such domain or no address record")
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+// dnsTimeout limits all queries to one DNS server
+var dnsTimeout = 5 * time.Second
+
+// dnsUDPSize is the largest UDP reply the queries announce (EDNS0)
+const dnsUDPSize = 1232
+
+// resolveDNS asks the given DNS server for the IPv4 and IPv6 addresses of the domain.
+// It does not use net.Resolver, because that answers from the hosts file first and
+// retries a missing domain with the search suffixes of the machine.
+func resolveDNS(domain, dnsServer string) ([]string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), dnsTimeout)
 	defer cancel()
 
-	ips, err := resolver.LookupHost(ctx, domain)
+	types := [...]dnsmessage.Type{dnsmessage.TypeA, dnsmessage.TypeAAAA}
+	var ips [len(types)][]string
+	var errs [len(types)]error
+	var wg sync.WaitGroup
+	for i, recordType := range types {
+		wg.Go(func() { ips[i], errs[i] = queryDNS(ctx, domain, dnsServer, recordType) })
+	}
+	wg.Wait()
+
+	if found := slices.Concat(ips[:]...); len(found) > 0 {
+		return found, nil
+	}
+	err := errors.Join(errs[:]...)
+	if err == nil || errors.Is(err, errDomainNotFound) {
+		return nil, errDomainNotFound
+	}
+	return nil, err
+}
+
+// queryDNS asks for one record type over UDP, and again over TCP when the reply is truncated
+func queryDNS(ctx context.Context, domain, dnsServer string, recordType dnsmessage.Type) ([]string, error) {
+	query, err := newDNSQuery(domain, recordType)
+	if err != nil {
+		return nil, err
+	}
+	reply, err := query.exchange(ctx, "udp", dnsServer)
+	if err == nil && reply.header.Truncated {
+		reply, err = query.exchange(ctx, "tcp", dnsServer)
+	}
 	if err != nil {
 		return nil, err
 	}
 
-	return ips, nil
+	switch reply.header.RCode {
+	case dnsmessage.RCodeSuccess:
+		return reply.addresses()
+	case dnsmessage.RCodeNameError:
+		return nil, errDomainNotFound
+	default:
+		return nil, fmt.Errorf("dns server %s returned %v", dnsServer, reply.header.RCode)
+	}
+}
+
+// dnsQuery is one packed question with the values its reply must repeat
+type dnsQuery struct {
+	id       uint16
+	question dnsmessage.Question
+	packed   []byte
+}
+
+// newDNSQuery packs a recursive query with a random ID
+func newDNSQuery(domain string, recordType dnsmessage.Type) (dnsQuery, error) {
+	name, err := dnsmessage.NewName(domain + ".")
+	if err != nil {
+		return dnsQuery{}, err
+	}
+	var id [2]byte
+	if _, err := rand.Read(id[:]); err != nil {
+		return dnsQuery{}, err
+	}
+	var edns dnsmessage.ResourceHeader
+	if err := edns.SetEDNS0(dnsUDPSize, dnsmessage.RCodeSuccess, false); err != nil {
+		return dnsQuery{}, err
+	}
+
+	query := dnsQuery{
+		id:       binary.BigEndian.Uint16(id[:]),
+		question: dnsmessage.Question{Name: name, Type: recordType, Class: dnsmessage.ClassINET},
+	}
+	message := dnsmessage.Message{
+		ID:               query.id,
+		RecursionDesired: true,
+		Questions:        []dnsmessage.Question{query.question},
+		Additionals:      []dnsmessage.Resource{{Header: edns, Body: &dnsmessage.OPTResource{}}},
+	}
+	query.packed, err = message.Pack()
+	return query, err
+}
+
+// exchange sends the query over the given network and returns the matching reply
+func (q dnsQuery) exchange(ctx context.Context, network, dnsServer string) (reply dnsReply, err error) {
+	var dialer net.Dialer
+	conn, err := dialer.DialContext(ctx, network, dnsServer)
+	if err != nil {
+		return dnsReply{}, err
+	}
+	defer func() { err = errors.Join(err, conn.Close()) }()
+
+	if deadline, ok := ctx.Deadline(); ok {
+		if err := conn.SetDeadline(deadline); err != nil {
+			return dnsReply{}, err
+		}
+	}
+	if network == "tcp" {
+		return q.exchangeTCP(conn)
+	}
+	return q.exchangeUDP(conn)
+}
+
+// exchangeUDP skips every packet that does not answer the query, because anyone can send one
+func (q dnsQuery) exchangeUDP(conn net.Conn) (dnsReply, error) {
+	if _, err := conn.Write(q.packed); err != nil {
+		return dnsReply{}, err
+	}
+	buf := make([]byte, dnsUDPSize)
+	for {
+		n, err := conn.Read(buf)
+		if err != nil {
+			return dnsReply{}, err
+		}
+		if reply, err := q.parseReply(buf[:n]); err == nil {
+			return reply, nil
+		}
+	}
+}
+
+// exchangeTCP uses the two-byte length prefix of DNS over TCP
+func (q dnsQuery) exchangeTCP(conn net.Conn) (dnsReply, error) {
+	length := len(q.packed)
+	if length < 0 || length > math.MaxUint16 {
+		return dnsReply{}, errors.New("dns query is too long")
+	}
+	framed := binary.BigEndian.AppendUint16(nil, uint16(length))
+	if _, err := conn.Write(append(framed, q.packed...)); err != nil {
+		return dnsReply{}, err
+	}
+	var size [2]byte
+	if _, err := io.ReadFull(conn, size[:]); err != nil {
+		return dnsReply{}, err
+	}
+	message := make([]byte, binary.BigEndian.Uint16(size[:]))
+	if _, err := io.ReadFull(conn, message); err != nil {
+		return dnsReply{}, err
+	}
+	return q.parseReply(message)
+}
+
+// parseReply returns an error unless the message is a reply to this query
+func (q dnsQuery) parseReply(message []byte) (dnsReply, error) {
+	var reply dnsReply
+	var err error
+	if reply.header, err = reply.parser.Start(message); err != nil {
+		return dnsReply{}, err
+	}
+	question, err := reply.parser.Question()
+	if err != nil {
+		return dnsReply{}, err
+	}
+	sameName := strings.EqualFold(question.Name.String(), q.question.Name.String())
+	if !reply.header.Response || reply.header.ID != q.id || !sameName ||
+		question.Type != q.question.Type || question.Class != q.question.Class {
+		return dnsReply{}, errors.New("dns reply does not match the query")
+	}
+	return reply, reply.parser.SkipAllQuestions()
+}
+
+// dnsReply is a checked reply whose parser stands at the answer section
+type dnsReply struct {
+	header dnsmessage.Header
+	parser dnsmessage.Parser
+}
+
+// addresses returns the A and AAAA records of the answer section and skips the others
+func (r *dnsReply) addresses() ([]string, error) {
+	var ips []string
+	for {
+		header, err := r.parser.AnswerHeader()
+		if errors.Is(err, dnsmessage.ErrSectionDone) {
+			return ips, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		switch header.Type {
+		case dnsmessage.TypeA:
+			var record dnsmessage.AResource
+			record, err = r.parser.AResource()
+			ips = append(ips, netip.AddrFrom4(record.A).String())
+		case dnsmessage.TypeAAAA:
+			var record dnsmessage.AAAAResource
+			record, err = r.parser.AAAAResource()
+			ips = append(ips, netip.AddrFrom16(record.AAAA).String())
+		default:
+			err = r.parser.SkipAnswer()
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
 }
 
 // checkIfBlocked checks whether the IP list contains a BTK block IP
