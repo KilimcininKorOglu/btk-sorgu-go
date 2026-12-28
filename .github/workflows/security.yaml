@@ -2,9 +2,9 @@ name: Security
 
 on:
   push:
-    branches: [master]
+    branches: [main]
   pull_request:
-    branches: [master]
+    branches: [main]
   schedule:
     # Weekly, because a new vulnerability can appear without a commit
     - cron: '23 5 * * 1'

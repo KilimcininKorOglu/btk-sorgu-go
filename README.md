@@ -249,7 +249,7 @@ Ayarlar, servisin çalışma dizinindeki `.env` dosyasından veya aynı adlı en
 
 ```bash
 mkdir btk-sorgu && cd btk-sorgu
-curl -fsSLO https://raw.githubusercontent.com/KilimcininKorOglu/btk-sorgu-go/master/compose.yaml
+curl -fsSLO https://raw.githubusercontent.com/KilimcininKorOglu/btk-sorgu-go/main/compose.yaml
 docker compose up -d
 curl "http://127.0.0.1:8630/health"
 ```
@@ -290,7 +290,7 @@ docker compose logs -f                         # Canlı log
 Script'i indirin, inceleyin ve root yetkisiyle çalıştırın:
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/KilimcininKorOglu/btk-sorgu-go/master/install.sh
+curl -fsSLO https://raw.githubusercontent.com/KilimcininKorOglu/btk-sorgu-go/main/install.sh
 less install.sh
 sudo bash install.sh
 ```
