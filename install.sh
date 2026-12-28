@@ -235,6 +235,27 @@ ${listenIPv6}
 EOF
 }
 
+# makeDefaultSite lets a site without a domain answer every address of the server. "server_name _"
+# is no wildcard: nginx sends such a request to the default server of the port, which is the
+# distribution's own page on Fedora and EL8.
+makeDefaultSite() {
+	[[ "$(siteServerNames)" == "_ " ]] || return 0
+	local listen80='^[[:space:]]*listen[[:space:]]+([^;]*:)?80[[:space:]]([^;]*[[:space:]])?default_server' other
+	other="$(grep -lsE "${listen80}" /etc/nginx/conf.d/*.conf /etc/nginx/sites-enabled/* |
+		grep -vE "/${SERVICE_NAME}(\.conf)?\$" | head -1)" || true
+	if [[ -n "${other}" ]]; then
+		warn "80 portunun varsayılan sitesi ${other} dosyasında tanımlı. API'ye IP adresiyle erişmek için DOMAIN verin veya o ayarı kaldırın."
+		return 0
+	fi
+	sed -i -E 's/^([[:space:]]*listen (\[::\]:)?80);/\1 default_server;/' "${NGINX_CONF}"
+	# EL8 marks its own site as the default, and nginx refuses to start with two of them
+	if grep -qE "${listen80}" /etc/nginx/nginx.conf; then
+		cp -p /etc/nginx/nginx.conf /etc/nginx/nginx.conf.btk-sorgu.bak
+		sed -i -E "/${listen80}/s/[[:space:]]+default_server//" /etc/nginx/nginx.conf
+		log "nginx.conf içindeki varsayılan site ayarı kaldırıldı (yedek: /etc/nginx/nginx.conf.btk-sorgu.bak)."
+	fi
+}
+
 # allowNginxProxy lets nginx connect to the app port under SELinux. The policy of the
 # RHEL family denies it by default, and nginx then answers every request with 502.
 allowNginxProxy() {
@@ -268,6 +289,7 @@ setupNginx() {
 		# Drop the default site so server_name _ works predictably
 		rm -f /etc/nginx/sites-enabled/default
 	fi
+	makeDefaultSite
 
 	nginx -t || die "nginx yapılandırması geçersiz."
 	systemctl enable --now nginx
