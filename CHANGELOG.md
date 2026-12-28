@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.4.1] - 2026-12-28
+
+### Fixed
+- Return the messages of the 404 and 405 responses in Turkish, like every other API message
+
 ## [1.4.0] - 2026-12-28
 
 ### Changed
