@@ -369,9 +369,10 @@ Bu bölüm yalnızca binary'yi ve systemd servisini kurar. Reverse proxy, firewa
    ```bash
    sudo install -d -m 0755 /opt/btk-sorgu-go
    sudo install -m 0755 btk-sorgu "/opt/btk-sorgu-go/btk-sorgu_linux_${ARCH}"
-   sudo install -m 0640 .env.example /opt/btk-sorgu-go/.env
-   sudo chown -R www-data:www-data /opt/btk-sorgu-go
+   sudo install -m 0640 -g www-data .env.example /opt/btk-sorgu-go/.env
    ```
+
+   Dosyaların sahibi `root` olmalıdır. Servis hesabı `.env` dosyasını yalnızca okur.
 
 3. `/opt/btk-sorgu-go/.env` dosyasını düzenleyin. Değişkenler [Konfigürasyon](#konfigürasyon) bölümündedir.
 
@@ -397,7 +398,6 @@ Bu bölüm yalnızca binary'yi ve systemd servisini kurar. Reverse proxy, firewa
    ProtectSystem=strict
    ProtectHome=true
    PrivateTmp=true
-   ReadWritePaths=/opt/btk-sorgu-go
    StandardOutput=journal
    StandardError=journal
    SyslogIdentifier=btk-sorgu
@@ -416,8 +416,8 @@ Bu bölüm yalnızca binary'yi ve systemd servisini kurar. Reverse proxy, firewa
 
 RHEL ailesinde şu farkları uygulayın:
 
-- `chown` komutunda ve unit dosyasında `www-data` yerine `nobody` kullanın.
-- `ProtectSystem=full` yazın ve `ReadWritePaths` satırını silin.
+- `.env` için kullanılan `install` komutunda ve unit dosyasında `www-data` yerine `nobody` kullanın.
+- `ProtectSystem=full` yazın.
 - nginx kullanıyorsanız servise bağlanmasına izin verin: `sudo setsebool -P httpd_can_network_relay 1`. İzin yoksa nginx 502 döndürür.
 - SELinux binary'nin çalışmasını engellerse dosya etiketini ayarlayın:
 

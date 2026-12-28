@@ -131,8 +131,9 @@ downloadAndInstall() {
 	tar -xzf "${tmp}/${archive}" -C "${tmp}" || die "Arşiv açılamadı."
 	[[ -f "${tmp}/btk-sorgu" ]] || die "Arşiv içinde 'btk-sorgu' binary'si bulunamadı."
 
+	# Root takes the directory first, because earlier versions gave it to the service account
+	install -d -o root -g root -m 0755 "${INSTALL_DIR}"
 	# Install binary under the arch-suffixed name the systemd unit expects
-	install -d -m 0755 "${INSTALL_DIR}"
 	BINARY_PATH="${INSTALL_DIR}/btk-sorgu_linux_${ARCH}"
 	install -m 0755 "${tmp}/btk-sorgu" "${BINARY_PATH}"
 	ok "Binary kuruldu: ${BINARY_PATH}"
@@ -151,11 +152,7 @@ setupService() {
 	log "systemd servisi yapılandırılıyor..."
 	# RHEL-family lacks ProtectSystem=strict friendliness on old systemd; use full there
 	local protectSystem="strict"
-	local rwLine="ReadWritePaths=${INSTALL_DIR}"
-	if [[ "${FIREWALL}" == "firewalld" ]]; then
-		protectSystem="full"
-		rwLine=""
-	fi
+	[[ "${FIREWALL}" != "firewalld" ]] || protectSystem="full"
 
 	cat >"${SERVICE_FILE}" <<EOF
 [Unit]
@@ -177,7 +174,6 @@ NoNewPrivileges=true
 ProtectSystem=${protectSystem}
 ProtectHome=true
 PrivateTmp=true
-${rwLine}
 StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=${SERVICE_NAME}
@@ -186,8 +182,14 @@ SyslogIdentifier=${SERVICE_NAME}
 WantedBy=multi-user.target
 EOF
 
-	# Ensure the service account owns the install dir (for .env readability)
-	chown -R "${SERVICE_USER}:${SERVICE_USER}" "${INSTALL_DIR}"
+	# systemd reads .env as root, so the service account may read it but never replace it.
+	# chown -R changes a symbolic link itself, not its target.
+	chown -R "root:${SERVICE_USER}" "${INSTALL_DIR}"
+	if [[ -L "${INSTALL_DIR}/.env" ]]; then
+		warn "${INSTALL_DIR}/.env bir sembolik bağlantı, hedef dosyanın izinleri değiştirilmedi. Bağlantıyı siz oluşturmadıysanız silin."
+	else
+		chmod 0640 "${INSTALL_DIR}/.env"
+	fi
 	systemctl daemon-reload
 	systemctl enable "${SERVICE_NAME}"
 	# restart also starts a stopped unit; "enable --now" would keep the old binary running on an update
