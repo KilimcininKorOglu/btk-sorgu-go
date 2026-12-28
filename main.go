@@ -222,7 +222,7 @@ type DNSResponse struct {
 	BlockedIP      string   `json:"blocked_ip,omitempty"`
 	Error          string   `json:"error,omitempty"`
 	ErrorCode      string   `json:"error_code,omitempty"`
-	QueryTime     string   `json:"query_time,omitempty"`
+	QueryTime      string   `json:"query_time,omitempty"`
 	ResponseTimeMs float64  `json:"response_time_ms,omitempty"`
 	ServerLocation string   `json:"server_location,omitempty"`
 }
