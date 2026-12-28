@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -312,6 +313,49 @@ func TestCheckDomainUsesSecondServer(t *testing.T) {
 
 	if got := checkDomain("example.com"); !got.Success || got.DNSServer != second.addr {
 		t.Errorf("success=%v dns_server=%q, want the second server %q", got.Success, got.DNSServer, second.addr)
+	}
+}
+
+// captureLog collects the log output until the test ends
+func captureLog(t *testing.T) *strings.Builder {
+	t.Helper()
+	var output strings.Builder
+	previous := log.Writer()
+	log.SetOutput(&output)
+	t.Cleanup(func() { log.SetOutput(previous) })
+	return &output
+}
+
+// TestCheckDomainLogsEachFailedServer verifies the log names every server that failed exactly
+// once, also when a later one answers, and never the server that answered
+func TestCheckDomainLogsEachFailedServer(t *testing.T) {
+	refused := startFakeDNS(t, always(fakeAnswer{rcode: dnsmessage.RCodeRefused}))
+	broken := startFakeDNS(t, always(fakeAnswer{rcode: dnsmessage.RCodeServerFailure}))
+	working := startFakeDNS(t, always(fakeAnswer{ips: []string{"192.0.2.1"}}))
+
+	for _, last := range []struct {
+		server *fakeDNS
+		fails  bool
+	}{{working, false}, {broken, true}} {
+		useConfig(t, &Config{DNSServers: []string{refused.addr, last.server.addr}})
+		output := captureLog(t)
+		if got := checkDomain("example.com"); got.Success == last.fails {
+			t.Fatalf("success = %v, want %v", got.Success, !last.fails)
+		}
+		want := []string{refused.addr}
+		if last.fails {
+			want = append(want, last.server.addr)
+		}
+		// A record can hold two lines, because the A and the AAAA query fail separately
+		records := strings.Split(output.String(), "[WARN]")[1:]
+		if len(records) != len(want) {
+			t.Fatalf("log = %q, want one record for each of %v", output, want)
+		}
+		for i, addr := range want {
+			if !strings.Contains(records[i], addr) {
+				t.Errorf("log record %q does not name %s", records[i], addr)
+			}
+		}
 	}
 }
 

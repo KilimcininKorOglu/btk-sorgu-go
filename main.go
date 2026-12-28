@@ -289,9 +289,7 @@ func checkDomain(domain string) DNSResponse {
 		return response.failed(codeDomainNotFound, "Domain için DNS kaydı bulunamadı")
 	}
 	if err != nil {
-		// Log the detailed resolver error server-side only, return a generic message to the client.
-		// domain is already validated by isValidDomain (RFC 1035 regex), which rejects CR/LF and control chars.
-		log.Printf("[WARN] DNS çözümleme hatası (%s): %v", domain, err) // #nosec G706 -- domain is RFC 1035 validated, no CR/LF possible
+		// lookupDomain has logged the detailed errors, the client gets a generic message
 		return response.failed(codeDNSUnreachable, "DNS çözümlemesi başarısız")
 	}
 
@@ -318,7 +316,7 @@ func checkDomain(domain string) DNSResponse {
 
 // lookupDomain asks the configured DNS servers in order and returns the addresses with
 // the server that gave them. A "no such domain" answer is final; every other error
-// moves on to the next server.
+// is logged and moves on to the next server.
 func lookupDomain(domain string) ([]string, string, error) {
 	err := errors.New("no DNS server is configured")
 	for _, dnsServer := range config.GetDNSServers() {
@@ -327,6 +325,8 @@ func lookupDomain(domain string) ([]string, string, error) {
 		if err == nil || errors.Is(err, errDomainNotFound) {
 			return ips, dnsServer, err
 		}
+		// domain is already validated by isValidDomain (RFC 1035 regex), which rejects CR/LF and control chars.
+		log.Printf("[WARN] DNS sunucusu %s yanıt vermedi (%s): %v", dnsServer, domain, err) // #nosec G706 -- domain is RFC 1035 validated, no CR/LF possible
 	}
 	return nil, "", err
 }
