@@ -273,11 +273,10 @@ sudo DOMAIN=sorgu.example.com EMAIL=admin@example.com ENABLE_SSL=1 bash install.
 
 ### Güncelleme
 
-Script'i yeniden çalıştırın, ardından yeni binary'nin devreye girmesi için servisi yeniden başlatın:
+Script'i yeniden çalıştırın. Yeni binary kurulur ve servis yeniden başlatılır.
 
 ```bash
 sudo bash install.sh
-sudo systemctl restart btk-sorgu
 ```
 
 `.env` dosyanız korunur. Ancak nginx site ayarı her çalıştırmada yeniden yazılır. HTTPS kullanıyorsanız script'i ilk kurulumdaki `DOMAIN`, `EMAIL` ve `ENABLE_SSL` değerleriyle çalıştırın. nginx ayarına elle eklediğiniz satırları da yeniden ekleyin.
@@ -379,12 +378,11 @@ API'de kimlik doğrulama yoktur. Servisi internete açmadan önce şunları değ
 
 ## Sorun Giderme
 
-| Belirti                                              | Olası neden                                                                   | Çözüm                                                                                               |
-|------------------------------------------------------|-------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------|
-| `DNS çözümlemesi başarısız` hatası                   | Domain yok veya BTK DNS sunucularına erişilemiyor                             | Ayrıntı için servis log'una bakın. `dig @195.175.39.39 example.com` ile erişimi test edin.          |
-| Engelli bir domain `is_blocked: false` dönüyor       | Engel DNS tabanlı değil, engel adresi listede yok veya sunucu Türkiye dışında | `resolved_ips` değerini inceleyin. Yeni bir engel adresi varsa `BTK_BLOCKED_IPS` listesine ekleyin. |
-| `.env` değişikliği uygulanmıyor                      | Dosyanın biçimi bozuk veya değişen ayar `PORT`                                | Log'da `[WARN]` satırı arayın. `PORT` için servisi yeniden başlatın.                                |
-| Güncellemeden sonra `/health` eski sürümü gösteriyor | Servis eski binary ile çalışıyor                                              | `sudo systemctl restart btk-sorgu` çalıştırın.                                                      |
+| Belirti                                        | Olası neden                                                                   | Çözüm                                                                                               |
+|------------------------------------------------|-------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------|
+| `DNS çözümlemesi başarısız` hatası             | Domain yok veya BTK DNS sunucularına erişilemiyor                             | Ayrıntı için servis log'una bakın. `dig @195.175.39.39 example.com` ile erişimi test edin.          |
+| Engelli bir domain `is_blocked: false` dönüyor | Engel DNS tabanlı değil, engel adresi listede yok veya sunucu Türkiye dışında | `resolved_ips` değerini inceleyin. Yeni bir engel adresi varsa `BTK_BLOCKED_IPS` listesine ekleyin. |
+| `.env` değişikliği uygulanmıyor                | Dosyanın biçimi bozuk veya değişen ayar `PORT`                                | Log'da `[WARN]` satırı arayın. `PORT` için servisi yeniden başlatın.                                |
 
 ## Geliştirme
 

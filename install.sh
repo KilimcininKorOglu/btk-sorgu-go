@@ -191,7 +191,9 @@ EOF
 	# Ensure the service account owns the install dir (for .env readability)
 	chown -R "${SERVICE_USER}:${SERVICE_USER}" "${INSTALL_DIR}"
 	systemctl daemon-reload
-	systemctl enable --now "${SERVICE_NAME}"
+	systemctl enable "${SERVICE_NAME}"
+	# restart also starts a stopped unit; "enable --now" would keep the old binary running on an update
+	systemctl restart "${SERVICE_NAME}"
 	ok "Servis başlatıldı: ${SERVICE_NAME}"
 }
 
