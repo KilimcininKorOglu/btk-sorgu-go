@@ -40,7 +40,7 @@ Bu yöntem yalnızca DNS bazlı engelleri tespit eder; IP veya SNI bazlı engell
 
 ## Gereksinimler
 
-- Go 1.24.4 veya uyumlu bir Go sürümü (yalnızca derleme için)
+- Go 1.27.5 veya daha yeni bir Go sürümü (yalnızca derleme için)
 - BTK DNS sunucularına ağ erişimi
 - Doğru sonuçlar için Türkiye IP bloklarında çalışan bir sunucu
 
