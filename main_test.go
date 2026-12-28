@@ -471,32 +471,77 @@ func TestReloadAppliesRestoredBackup(t *testing.T) {
 	backup := current.Add(-24 * time.Hour)
 
 	writeEnvAt(t, "SERVER_LOCATION=Backup\n", backup)
-	if got := reloadIfChanged(current); !got.Equal(backup) {
-		t.Errorf("returned time = %v, want %v", got, backup)
+	if got := reloadIfChanged(readableAt(current)); got != readableAt(backup) {
+		t.Errorf("returned state = %+v, want %+v", got, readableAt(backup))
 	}
 	if got := config.GetServerLocation(); got != "Backup" {
 		t.Errorf("location = %q, want Backup", got)
 	}
 }
 
+// readableAt returns the state of a readable .env file with the given modification time
+func readableAt(modTime time.Time) envState {
+	return envState{modTime: modTime.UnixNano(), readable: true}
+}
+
+// TestReloadAfterPermissionFix verifies an unreadable .env file is reported once and applied
+// after chmod, which does not change the modification time
+func TestReloadAfterPermissionFix(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can read every file")
+	}
+	useEnvDir(t)
+	first := time.Now().Add(-time.Hour).Truncate(time.Second)
+	writeEnvAt(t, "SERVER_LOCATION=New\n", first.Add(time.Minute))
+	chmod := func(mode os.FileMode) {
+		t.Helper()
+		if err := os.Chmod(".env", mode); err != nil {
+			t.Fatalf("chmod .env: %v", err)
+		}
+	}
+
+	chmod(0)
+	output := captureLog(t)
+	state := readableAt(first)
+	for range 3 {
+		state = reloadIfChanged(state)
+	}
+	if got := config.GetServerLocation(); got != "Start" {
+		t.Errorf("location = %q while .env is unreadable, want Start", got)
+	}
+	if got := strings.Count(output.String(), "[WARN]"); got != 1 {
+		t.Errorf("%d warnings for three checks, want 1: %q", got, output)
+	}
+
+	chmod(0o600)
+	state = reloadIfChanged(state)
+	if got := config.GetServerLocation(); got != "New" {
+		t.Errorf("location = %q after chmod, want New", got)
+	}
+	if again := reloadIfChanged(state); again != state {
+		t.Errorf("an unchanged file was applied again: %+v, then %+v", state, again)
+	}
+}
+
 // TestReloadIfChanged verifies a newer .env file is applied once and an unchanged or missing one is not read
 func TestReloadIfChanged(t *testing.T) {
 	useEnvDir(t)
-	first := time.Now().Add(-time.Hour).Truncate(time.Second)
+	firstTime := time.Now().Add(-time.Hour).Truncate(time.Second)
+	first := readableAt(firstTime)
 
-	if got := reloadIfChanged(first); !got.Equal(first) || config.GetServerLocation() != "Start" {
-		t.Errorf("missing .env: time %v, location %q", got, config.GetServerLocation())
+	if got := reloadIfChanged(first); got != first || config.GetServerLocation() != "Start" {
+		t.Errorf("missing .env: state %+v, location %q", got, config.GetServerLocation())
 	}
 
-	writeEnvAt(t, "SERVER_LOCATION=Old\n", first)
-	if got := reloadIfChanged(first); !got.Equal(first) || config.GetServerLocation() != "Start" {
-		t.Errorf("unchanged .env was applied: time %v, location %q", got, config.GetServerLocation())
+	writeEnvAt(t, "SERVER_LOCATION=Old\n", firstTime)
+	if got := reloadIfChanged(first); got != first || config.GetServerLocation() != "Start" {
+		t.Errorf("unchanged .env was applied: state %+v, location %q", got, config.GetServerLocation())
 	}
 
-	second := first.Add(time.Minute)
-	writeEnvAt(t, "SERVER_LOCATION=New\nBTK_DNS_SERVERS=8.8.8.8\n", second)
-	if got := reloadIfChanged(first); !got.Equal(second) {
-		t.Errorf("returned time = %v, want %v", got, second)
+	secondTime := firstTime.Add(time.Minute)
+	writeEnvAt(t, "SERVER_LOCATION=New\nBTK_DNS_SERVERS=8.8.8.8\n", secondTime)
+	if got := reloadIfChanged(first); got != readableAt(secondTime) {
+		t.Errorf("returned state = %+v, want %+v", got, readableAt(secondTime))
 	}
 	if got := config.GetServerLocation(); got != "New" {
 		t.Errorf("location = %q, want New", got)

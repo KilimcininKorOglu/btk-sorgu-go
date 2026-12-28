@@ -193,28 +193,43 @@ func watchConfigFile() {
 		}
 	}()
 
-	var lastModTime time.Time
-
-	// Get the initial mod time
-	if info, err := os.Stat(envFile); err == nil {
-		lastModTime = info.ModTime()
-	}
+	last := readEnvState(envState{})
 
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
 
 	for range ticker.C {
-		lastModTime = reloadIfChanged(lastModTime)
+		last = reloadIfChanged(last)
 	}
 }
 
-// reloadIfChanged reloads the configuration when the modification time of the .env file
-// is not lastModTime, and returns the time to compare with next. An older time is a
-// change too: a restored backup keeps its own time.
-func reloadIfChanged(lastModTime time.Time) time.Time {
+// envState is what the watcher compares to find a change of the .env file. An older
+// modification time is a change too, because a restored backup keeps its own time.
+// chmod and chown keep the time, so a corrected permission shows only in readable.
+type envState struct {
+	modTime  int64
+	readable bool
+}
+
+// readEnvState returns the current state of the .env file, or last when there is no file
+func readEnvState(last envState) envState {
 	info, err := os.Stat(envFile)
-	if err != nil || info.ModTime().Equal(lastModTime) {
-		return lastModTime
+	if err != nil {
+		return last
+	}
+	file, err := os.Open(envFile)
+	if err == nil {
+		err = file.Close()
+	}
+	return envState{modTime: info.ModTime().UnixNano(), readable: err == nil}
+}
+
+// reloadIfChanged reloads the configuration when the state of the .env file is not last,
+// and returns the state to compare with next
+func reloadIfChanged(last envState) envState {
+	state := readEnvState(last)
+	if state == last {
+		return last
 	}
 	log.Println("[INFO] .env dosyası değişti, konfigürasyon yeniden yükleniyor...")
 
@@ -226,7 +241,7 @@ func reloadIfChanged(lastModTime time.Time) time.Time {
 		log.Printf("   Blocked IPs: %v", config.GetBlockedIPs())
 		log.Printf("   Server Location: %s", config.GetServerLocation())
 	}
-	return info.ModTime()
+	return state
 }
 
 // DNSResponse is the API response structure (simplified, no duplication)
