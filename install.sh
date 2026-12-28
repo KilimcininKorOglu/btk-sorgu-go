@@ -44,9 +44,12 @@ ENABLE_SSL="${ENABLE_SSL:-}"
 # detectDistro sets PKG_MANAGER, SERVICE_USER, FIREWALL from /etc/os-release
 detectDistro() {
 	[[ -r /etc/os-release ]] || die "/etc/os-release bulunamadı, dağıtım algılanamıyor."
+	local id like
+	# Source in a subshell: os-release also sets VERSION, which would replace the release tag to install
 	# shellcheck disable=SC1091
-	. /etc/os-release
-	local id="${ID:-}" like="${ID_LIKE:-}"
+	id="$(. /etc/os-release && printf '%s' "${ID:-}")"
+	# shellcheck disable=SC1091
+	like="$(. /etc/os-release && printf '%s' "${ID_LIKE:-}")"
 	case "${id} ${like}" in
 	*debian* | *ubuntu*)
 		PKG_MANAGER="apt-get"
