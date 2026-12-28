@@ -363,6 +363,27 @@ func TestHandleConfig(t *testing.T) {
 	}
 }
 
+// TestHotReloadFieldFollowsEnvFile verifies hot_reload is true only while a .env file exists
+func TestHotReloadFieldFollowsEnvFile(t *testing.T) {
+	t.Chdir(t.TempDir())
+	hotReload := func() any {
+		var body map[string]any
+		if err := json.NewDecoder(request(http.MethodGet, "/config").Body).Decode(&body); err != nil {
+			t.Fatalf("decode /config: %v", err)
+		}
+		return body["hot_reload"]
+	}
+	if got := hotReload(); got != false {
+		t.Errorf("hot_reload without .env = %v, want false", got)
+	}
+	if err := os.WriteFile(".env", []byte("SERVER_LOCATION=Test\n"), 0o600); err != nil {
+		t.Fatalf("write .env: %v", err)
+	}
+	if got := hotReload(); got != true {
+		t.Errorf("hot_reload with .env = %v, want true", got)
+	}
+}
+
 // request sends one request through the registered routes
 func request(method, target string) *httptest.ResponseRecorder {
 	rec := httptest.NewRecorder()

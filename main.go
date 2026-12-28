@@ -168,6 +168,16 @@ func parseCommaSeparated(s string) []string {
 	return result
 }
 
+// envFile is the configuration file in the working directory
+const envFile = ".env"
+
+// hotReloadActive reports whether there is a .env file to reload. A container that is
+// configured only by environment variables has none.
+func hotReloadActive() bool {
+	_, err := os.Stat(envFile)
+	return err == nil
+}
+
 // watchConfigFile watches the .env file and reloads on changes
 func watchConfigFile() {
 	// Panic recovery - log if the goroutine crashes
@@ -178,7 +188,6 @@ func watchConfigFile() {
 		}
 	}()
 
-	envFile := ".env"
 	var lastModTime time.Time
 
 	// Get the initial mod time
@@ -626,7 +635,7 @@ func handleConfig(w http.ResponseWriter, r *http.Request) {
 		"dns_servers":     config.GetDNSServers(),
 		"blocked_ips":     config.GetBlockedIPs(),
 		"server_location": config.GetServerLocation(),
-		"hot_reload":      true,
+		"hot_reload":      hotReloadActive(),
 	}); err != nil {
 		log.Printf("JSON encode hatası: %v", err)
 	}
@@ -647,8 +656,8 @@ func handleRoot(w http.ResponseWriter, r *http.Request) {
 		"dns_servers": config.GetDNSServers(),
 		"blocked_ips": config.GetBlockedIPs(),
 		"features": map[string]any{
-			"hot_reload":         true,
-			"config_file":        ".env",
+			"hot_reload":         hotReloadActive(),
+			"config_file":        envFile,
 			"reload_interval_ms": 2000,
 		},
 	}); err != nil {
