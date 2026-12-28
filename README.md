@@ -62,7 +62,7 @@ BTK DNS sunucuları, engellenen bir domain için gerçek IP adresi yerine engel 
 | Docker ve Docker Compose v2                                             | Docker ile kurarken               |
 | Go 1.27.5 veya daha yeni bir sürüm                                      | Yalnızca kaynak koddan derlerken  |
 
-> **Ağ erişimi:** Varsayılan DNS sunucuları (`195.175.39.39` ve `195.175.39.40`) Türk Telekom'a aittir ve her ağa yanıt vermez. Türkiye'de bir IP adresi kullanmak tek başına yeterli değildir. Aralık 2026'da yapılan ölçümde Türk Telekom ve Türkiye'deki hosting ağlarının çoğu yanıt aldı. Superonline, TurkNet ve yurt dışı ağları yanıt alamadı.
+> **Ağ erişimi:** Varsayılan DNS sunucuları (`195.175.39.39` ve `195.175.39.40`) Türk Telekom'a aittir ve her ağa yanıt vermez. Türkiye'de bir IP adresi kullanmak tek başına yeterli değildir. Aralık 2026'da yapılan ölçümde Türk Telekom ve Türkiye'deki hosting ağlarının çoğu yanıt aldı. Superonline, TurkNet ve Almanya'daki ağlar yanıt alamadı.
 
 Kurulumdan önce servisin çalışacağı makinede erişimi test edin:
 
