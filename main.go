@@ -199,25 +199,28 @@ func watchConfigFile() {
 	defer ticker.Stop()
 
 	for range ticker.C {
-		info, err := os.Stat(envFile)
-		if err != nil {
-			continue
-		}
-
-		if info.ModTime().After(lastModTime) {
-			lastModTime = info.ModTime()
-			log.Println("[INFO] .env dosyası değişti, konfigürasyon yeniden yükleniyor...")
-
-			if err := config.loadConfig(); err != nil {
-				log.Printf("[WARN] Konfigürasyon yükleme hatası: %v", err)
-			} else {
-				log.Printf("[OK] Konfigürasyon güncellendi:")
-				log.Printf("   DNS Servers: %v", config.GetDNSServers())
-				log.Printf("   Blocked IPs: %v", config.GetBlockedIPs())
-				log.Printf("   Server Location: %s", config.GetServerLocation())
-			}
-		}
+		lastModTime = reloadIfChanged(lastModTime)
 	}
+}
+
+// reloadIfChanged reloads the configuration when the .env file is newer than lastModTime
+// and returns the modification time to compare with next
+func reloadIfChanged(lastModTime time.Time) time.Time {
+	info, err := os.Stat(envFile)
+	if err != nil || !info.ModTime().After(lastModTime) {
+		return lastModTime
+	}
+	log.Println("[INFO] .env dosyası değişti, konfigürasyon yeniden yükleniyor...")
+
+	if err := config.loadConfig(); err != nil {
+		log.Printf("[WARN] Konfigürasyon yükleme hatası: %v", err)
+	} else {
+		log.Printf("[OK] Konfigürasyon güncellendi:")
+		log.Printf("   DNS Servers: %v", config.GetDNSServers())
+		log.Printf("   Blocked IPs: %v", config.GetBlockedIPs())
+		log.Printf("   Server Location: %s", config.GetServerLocation())
+	}
+	return info.ModTime()
 }
 
 // DNSResponse is the API response structure (simplified, no duplication)

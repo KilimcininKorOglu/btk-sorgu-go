@@ -363,6 +363,49 @@ func TestHandleConfig(t *testing.T) {
 	}
 }
 
+// writeEnvAt writes the .env file of the working directory with the given modification time
+func writeEnvAt(t *testing.T, content string, modTime time.Time) {
+	t.Helper()
+	if err := os.WriteFile(".env", []byte(content), 0o600); err != nil {
+		t.Fatalf("write .env: %v", err)
+	}
+	if err := os.Chtimes(".env", modTime, modTime); err != nil {
+		t.Fatalf("set .env time: %v", err)
+	}
+}
+
+// TestReloadIfChanged verifies a newer .env file is applied once and an unchanged or missing one is not read
+func TestReloadIfChanged(t *testing.T) {
+	t.Chdir(t.TempDir())
+	// Setenv restores the values that godotenv.Overload writes into the process environment
+	for _, name := range []string{"BTK_DNS_SERVERS", "BTK_BLOCKED_IPS", "SERVER_LOCATION"} {
+		t.Setenv(name, "")
+	}
+	useConfig(t, &Config{DNSServers: []string{"9.9.9.9:53"}, BlockedIPs: []string{"195.175.254.2"}, ServerLocation: "Start"})
+	first := time.Now().Add(-time.Hour).Truncate(time.Second)
+
+	if got := reloadIfChanged(first); !got.Equal(first) || config.GetServerLocation() != "Start" {
+		t.Errorf("missing .env: time %v, location %q", got, config.GetServerLocation())
+	}
+
+	writeEnvAt(t, "SERVER_LOCATION=Old\n", first)
+	if got := reloadIfChanged(first); !got.Equal(first) || config.GetServerLocation() != "Start" {
+		t.Errorf("unchanged .env was applied: time %v, location %q", got, config.GetServerLocation())
+	}
+
+	second := first.Add(time.Minute)
+	writeEnvAt(t, "SERVER_LOCATION=New\nBTK_DNS_SERVERS=8.8.8.8\n", second)
+	if got := reloadIfChanged(first); !got.Equal(second) {
+		t.Errorf("returned time = %v, want %v", got, second)
+	}
+	if got := config.GetServerLocation(); got != "New" {
+		t.Errorf("location = %q, want New", got)
+	}
+	if got := config.GetDNSServers(); !slices.Equal(got, []string{"8.8.8.8:53"}) {
+		t.Errorf("DNS servers = %v, want [8.8.8.8:53]", got)
+	}
+}
+
 // TestHotReloadFieldFollowsEnvFile verifies hot_reload is true only while a .env file exists
 func TestHotReloadFieldFollowsEnvFile(t *testing.T) {
 	t.Chdir(t.TempDir())
