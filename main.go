@@ -495,7 +495,7 @@ func checkIfBlocked(ips []string, blockedIPs []string) (bool, string) {
 	return false, ""
 }
 
-// cleanDomain strips the protocol and path from the domain.
+// cleanDomain strips the protocol, path, query, fragment and one trailing dot from the domain.
 // The www. prefix is preserved: www and non-www are separate DNS records that must be queryable independently.
 func cleanDomain(domain string) string {
 	domain = strings.TrimSpace(domain)
@@ -505,13 +505,12 @@ func cleanDomain(domain string) string {
 	} else if strings.HasPrefix(lower, "http://") {
 		domain = domain[len("http://"):]
 	}
-	domain = strings.TrimSuffix(domain, "/")
-
-	if idx := strings.Index(domain, "/"); idx != -1 {
-		domain = domain[:idx]
+	if end := strings.IndexAny(domain, "/?#"); end != -1 {
+		domain = domain[:end]
 	}
 
-	return domain
+	// A single trailing dot only marks the name as absolute
+	return strings.TrimSuffix(domain, ".")
 }
 
 // isValidDomain checks whether the domain format is valid

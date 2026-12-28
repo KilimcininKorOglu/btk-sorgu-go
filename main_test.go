@@ -30,6 +30,13 @@ func TestCleanDomain(t *testing.T) {
 		"blog.example.com":             "blog.example.com",
 		"https://api.v2.example.com/x": "api.v2.example.com",
 		"www.sub.example.com":          "www.sub.example.com",
+		"https://example.com?x=1":      "example.com",
+		"example.com#top":              "example.com",
+		"example.com/a?b=/c#d":         "example.com",
+		"example.com.":                 "example.com",
+		"https://example.com./path":    "example.com",
+		"example.com..":                "example.com.",
+		"example.com:8443":             "example.com:8443",
 	}
 	for in, want := range cases {
 		if got := cleanDomain(in); got != want {
