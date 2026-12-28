@@ -320,6 +320,20 @@ setupFirewall() {
 	ok "Firewall: 80/443 açıldı (8080 dışa kapalı)."
 }
 
+# installCertbot installs certbot and its nginx plugin. Its caller tests the result, which turns
+# "set -e" off in here, so the steps are joined with && to stop at the first failure.
+installCertbot() {
+	if [[ "${PKG_MANAGER}" == "apt-get" ]]; then
+		ensureCommand certbot certbot &&
+			DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3-certbot-nginx
+	else
+		# certbot lives in EPEL on the RHEL family; enable it first
+		"${PKG_MANAGER}" install -y -q epel-release || warn "epel-release kurulamadı, certbot bulunamayabilir."
+		ensureCommand certbot certbot &&
+			"${PKG_MANAGER}" install -y -q python3-certbot-nginx
+	fi
+}
+
 # enableCertRenewal starts the certbot timer, which the packages of the RHEL family leave stopped
 enableCertRenewal() {
 	local timer="certbot.timer"
@@ -365,21 +379,16 @@ maybeSetupTLS() {
 		read -r -p "Let's Encrypt iletişim e-postası: " EMAIL
 	fi
 
-	# certbot nginx plugin package name differs across families
-	if [[ "${PKG_MANAGER}" == "apt-get" ]]; then
-		ensureCommand certbot certbot
-		DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3-certbot-nginx
-	else
-		# certbot lives in EPEL on the RHEL family; enable it first
-		"${PKG_MANAGER}" install -y -q epel-release || warn "epel-release kurulamadı, certbot bulunamayabilir."
-		ensureCommand certbot certbot
-		"${PKG_MANAGER}" install -y -q python3-certbot-nginx
+	# Service and nginx are already up; a TLS failure should not abort the install.
+	# Warn and keep serving over HTTP/80 instead of dying.
+	if ! installCertbot; then
+		warn "certbot kurulamadı; kurulum HTTP/80 üzerinden çalışmaya devam ediyor."
+		warn "Sorunu giderdikten sonra script'i yeniden çalıştırın: sudo DOMAIN=${DOMAIN} ENABLE_SSL=1 bash install.sh"
+		return 0
 	fi
 
 	local emailArgs=(--register-unsafely-without-email)
 	[[ -n "${EMAIL}" ]] && emailArgs=(-m "${EMAIL}")
-	# Service and nginx are already up; a TLS failure should not abort the install.
-	# Warn and keep serving over HTTP/80 instead of dying.
 	if certbot --nginx -d "${DOMAIN}" "${emailArgs[@]}" --agree-tos --redirect --non-interactive; then
 		ok "HTTPS etkinleştirildi: https://${DOMAIN}"
 		enableCertRenewal
