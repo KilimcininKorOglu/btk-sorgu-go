@@ -471,21 +471,8 @@ func main() {
 		IdleTimeout:  60 * time.Second,
 	}
 
-	// Signal handling for graceful shutdown
-	go func() {
-		sigChan := make(chan os.Signal, 1)
-		signal.Notify(sigChan, syscall.SIGINT, syscall.SIGTERM)
-		<-sigChan
-
-		log.Println("[INFO] Kapatma sinyali alındı, graceful shutdown başlatılıyor...")
-
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-
-		if err := server.Shutdown(ctx); err != nil {
-			log.Printf("[WARN] Graceful shutdown hatası: %v", err)
-		}
-	}()
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
 
 	log.Println("[INFO] BTK Engel Kontrol API başlatıldı")
 	log.Printf("[INFO] Dinleniyor: http://localhost:%s", port) // #nosec G706 -- port is operator-controlled config from the PORT env var, not client input
@@ -496,9 +483,36 @@ func main() {
 	log.Printf("   Blocked IPs: %v", config.GetBlockedIPs())
 	log.Printf("   Server Location: %s", config.GetServerLocation())
 
-	if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+	listener, err := net.Listen("tcp", server.Addr)
+	if err != nil {
 		log.Fatalf("Sunucu başlatılamadı: %v", err)
 	}
+	if err := serve(server, listener, stop); err != nil {
+		log.Fatalf("Sunucu hatası: %v", err)
+	}
+}
 
+// serve handles requests on listener until stop receives a signal, then returns
+// after the in-flight requests finish or the 30-second shutdown deadline passes.
+func serve(server *http.Server, listener net.Listener, stop <-chan os.Signal) error {
+	serveErr := make(chan error, 1)
+	go func() { serveErr <- server.Serve(listener) }()
+
+	select {
+	case err := <-serveErr:
+		return err
+	case <-stop:
+	}
+
+	log.Println("[INFO] Kapatma sinyali alındı, graceful shutdown başlatılıyor...")
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	// Serve returns as soon as Shutdown starts, so the wait for in-flight requests is here
+	if err := server.Shutdown(ctx); err != nil {
+		log.Printf("[WARN] Graceful shutdown hatası: %v", err)
+		return nil
+	}
 	log.Println("[INFO] Sunucu başarıyla kapatıldı")
+	return nil
 }

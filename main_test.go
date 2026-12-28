@@ -2,12 +2,17 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 // TestCleanDomain verifies protocol and path stripping while preserving www
@@ -305,5 +310,75 @@ func TestHandleRoot(t *testing.T) {
 	handleRoot(recNF, reqNF)
 	if recNF.Code != http.StatusNotFound {
 		t.Errorf("bilinmeyen yol kodu = %d, want 404", recNF.Code)
+	}
+}
+
+// TestServeWaitsForInFlightRequests verifies a stop signal does not cut off a running request
+func TestServeWaitsForInFlightRequests(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	shutdown := make(chan struct{})
+	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(started)
+		<-release
+		w.WriteHeader(http.StatusNoContent)
+	})}
+	server.RegisterOnShutdown(func() { close(shutdown) })
+
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen failed: %v", err)
+	}
+	stop := make(chan os.Signal, 1)
+	served := make(chan error, 1)
+	go func() { served <- serve(server, listener, stop) }()
+
+	requested := make(chan error, 1)
+	go func() { requested <- expectStatus("http://"+listener.Addr().String(), http.StatusNoContent) }()
+
+	<-started
+	stop <- syscall.SIGTERM
+	<-shutdown
+
+	select {
+	case err := <-served:
+		t.Errorf("serve returned while a request was running: %v", err)
+		served <- err
+	case <-time.After(200 * time.Millisecond):
+	}
+
+	close(release)
+	if err := <-requested; err != nil {
+		t.Errorf("in-flight request failed: %v", err)
+	}
+	if err := <-served; err != nil {
+		t.Errorf("serve error = %v, want nil", err)
+	}
+}
+
+// expectStatus sends a GET request and returns an error unless the response has the wanted status
+func expectStatus(url string, want int) error {
+	client := &http.Client{Timeout: 10 * time.Second}
+	resp, err := client.Get(url)
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode != want {
+		return errors.Join(fmt.Errorf("status = %d, want %d", resp.StatusCode, want), resp.Body.Close())
+	}
+	return resp.Body.Close()
+}
+
+// TestServeReturnsListenerError verifies a listener failure ends serve without a stop signal
+func TestServeReturnsListenerError(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen failed: %v", err)
+	}
+	if err := listener.Close(); err != nil {
+		t.Fatalf("close failed: %v", err)
+	}
+	if err := serve(&http.Server{}, listener, make(chan os.Signal)); err == nil {
+		t.Error("serve error = nil, want a listener error")
 	}
 }

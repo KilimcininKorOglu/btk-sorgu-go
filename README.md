@@ -35,6 +35,7 @@ curl "http://localhost:8080/check?domain=example.com"
 - `.env` değişikliklerini servisi yeniden başlatmadan uygulayan hot-reload
 - Sağlık kontrolü için `/health`, aktif ayarlar için `/config` endpoint'i
 - Tarayıcıdan kullanım için `/check` endpoint'inde CORS desteği
+- `SIGINT` ve `SIGTERM` sinyallerinde graceful shutdown
 - systemd, nginx, firewall ve isteğe bağlı Let's Encrypt adımlarını içeren Linux kurulum script'i
 
 ## Nasıl Çalışır
@@ -364,6 +365,8 @@ sudo systemctl status btk-sorgu     # Durum
 sudo systemctl restart btk-sorgu    # Yeniden başlatma
 sudo journalctl -u btk-sorgu -f     # Canlı log
 ```
+
+Servis durdurulunca yeni bağlantı kabul etmez ve devam eden isteklerin bitmesini en fazla 30 saniye bekler.
 
 ## Güvenlik
 
