@@ -142,7 +142,7 @@ downloadAndInstall() {
 	# Create .env from the example only when absent (idempotent, preserves edits)
 	if [[ ! -f "${INSTALL_DIR}/.env" ]]; then
 		install -m 0640 "${tmp}/.env.example" "${INSTALL_DIR}/.env"
-		ok ".env oluşturuldu (varsayılan PORT=${APP_PORT}, localhost)."
+		ok ".env oluşturuldu (varsayılan PORT=${APP_PORT})."
 	else
 		log ".env zaten mevcut, korunuyor."
 	fi
@@ -263,7 +263,7 @@ setupNginx() {
 	ok "nginx reverse proxy yapılandırıldı (80 -> 127.0.0.1:${APP_PORT})."
 }
 
-# setupFirewall opens 80/443 (never 8080). App port stays localhost-only.
+# setupFirewall opens 80/443 (never 8080). The app listens on all interfaces, so the firewall keeps 8080 closed.
 setupFirewall() {
 	if [[ "${FIREWALL}" == "ufw" ]]; then
 		ensureCommand ufw ufw
@@ -373,7 +373,7 @@ main() {
 	if siteHasTLS; then scheme="https"; fi
 	printf '\n'
 	ok "Kurulum tamamlandı."
-	log "Erişim: ${scheme}://${host}/  (servis: ${SERVICE_NAME}, port ${APP_PORT} localhost)"
+	log "Erişim: ${scheme}://${host}/  (servis: ${SERVICE_NAME}, port ${APP_PORT})"
 	log "Yönetim: systemctl status ${SERVICE_NAME} | journalctl -u ${SERVICE_NAME} -f"
 }
 
