@@ -84,7 +84,13 @@ cp .env.example .env
 make run
 ```
 
-Windows'ta son iki komut yerine `copy .env.example .env` ve `build.bat run` kullanın.
+Windows'ta servisi [Docker ile](#docker-ile-kurulum) çalıştırın veya son iki komut yerine şunları kullanın:
+
+```powershell
+copy .env.example .env
+go build -o btk-sorgu.exe .
+.\btk-sorgu.exe
+```
 
 Servis varsayılan olarak 8080 portunda çalışır. Çalıştığını doğrulayın:
 
@@ -457,7 +463,7 @@ Güvenlik açığı bildirmek için [SECURITY.md](SECURITY.md) dosyasındaki ad�
 
 ## Geliştirme
 
-Linux ve macOS'ta `make`, Windows'ta `build.bat` kullanın. Hedef adları aynıdır, örneğin `make test` yerine `build.bat test`.
+Geliştirme komutları Linux ve macOS'ta `make` ile çalışır:
 
 | Komut               | Açıklama                                                                   |
 |---------------------|----------------------------------------------------------------------------|
@@ -475,8 +481,6 @@ Linux ve macOS'ta `make`, Windows'ta `build.bat` kullanın. Hedef adları aynıd
 | `make lint`         | `fmt`, `vet` ve `cyclo` hedeflerini çalıştırır. Dosyaları değiştirebilir.  |
 | `make security`     | `gosec` ve `govulncheck` ile güvenlik taraması yapar                       |
 | `make clean`        | Build çıktısını siler                                                      |
-
-`build.bat build` çıktısı `bin\btk-sorgu.exe` dosyasıdır.
 
 Tek bir testi çalıştırmak için:
 
