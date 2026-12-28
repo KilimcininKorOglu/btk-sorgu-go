@@ -1,5 +1,5 @@
 module github.com/btk-sorgu-go
 
-go 1.26.5
+go 1.27.5
 
 require github.com/joho/godotenv v1.5.1
