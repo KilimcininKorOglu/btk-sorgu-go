@@ -1,6 +1,14 @@
 # BTK Engel Kontrol API
 
-Türkiye'de BTK (Bilgi Teknolojileri ve İletişim Kurumu) DNS yanıtlarına göre domain engel durumunu kontrol eden Go HTTP API servisi.
+[![CI](https://github.com/KilimcininKorOglu/btk-sorgu-go/actions/workflows/ci.yaml/badge.svg)](https://github.com/KilimcininKorOglu/btk-sorgu-go/actions/workflows/ci.yaml)
+[![Release](https://img.shields.io/github/v/release/KilimcininKorOglu/btk-sorgu-go)](https://github.com/KilimcininKorOglu/btk-sorgu-go/releases/latest)
+[![Go](https://img.shields.io/github/go-mod/go-version/KilimcininKorOglu/btk-sorgu-go)](go.mod)
+
+Bir domainin Türkiye'de BTK (Bilgi Teknolojileri ve İletişim Kurumu) tarafından DNS üzerinden engellenip engellenmediğini sorgulayan HTTP API servisi. Go ile yazılmıştır, tek bir binary olarak çalışır ve veritabanı gerektirmez.
+
+```bash
+curl "http://localhost:8080/check?domain=example.com"
+```
 
 ## İçindekiler
 
@@ -8,43 +16,51 @@ Türkiye'de BTK (Bilgi Teknolojileri ve İletişim Kurumu) DNS yanıtlarına gö
 - [Nasıl Çalışır](#nasıl-çalışır)
 - [Gereksinimler](#gereksinimler)
 - [Hızlı Başlangıç](#hızlı-başlangıç)
-- [API Endpoint'leri](#api-endpointleri)
+- [API Referansı](#api-referansı)
 - [Konfigürasyon](#konfigürasyon)
-- [Otomatik Kurulum (Linux)](#otomatik-kurulum-linux)
-- [Manuel systemd Kurulumu](#manuel-systemd-kurulumu)
+- [Sunucuya Kurulum](#sunucuya-kurulum)
+- [Manuel Kurulum](#manuel-kurulum)
+- [Servis Yönetimi](#servis-yönetimi)
+- [Güvenlik](#güvenlik)
+- [Sorun Giderme](#sorun-giderme)
 - [Geliştirme](#geliştirme)
-- [Build ve Release](#build-ve-release)
-- [Operasyonel Notlar](#operasyonel-notlar)
+- [Release Süreci](#release-süreci)
 
 ## Özellikler
 
-- Yapılandırılmış BTK DNS sunucuları üzerinden domain kontrolü
-- IPv4 ve IPv6 engel IP adreslerini destekleme
-- GET ve JSON gövdeli POST istekleri, JSON response formatı
-- `/health` sağlık kontrolü ve `/config` ile aktif konfigürasyon görüntüleme
-- `/check` endpoint'inde CORS desteği
-- `.env` değişikliklerini yeniden başlatmadan algılayan hot-reload
-- `SIGINT` ve `SIGTERM` için graceful shutdown
-- Otomatik Linux kurulum script'i (systemd + nginx + firewall + Let's Encrypt)
+- BTK DNS sunucuları üzerinden domain engel sorgulama
+- IPv4 ve IPv6 engel sayfası adreslerini tanıma
+- `GET` ve JSON gövdeli `POST` istekleri, JSON response
+- `.env` değişikliklerini servisi yeniden başlatmadan uygulayan hot-reload
+- Sağlık kontrolü için `/health`, aktif ayarlar için `/config` endpoint'i
+- Tarayıcıdan kullanım için `/check` endpoint'inde CORS desteği
+- systemd, nginx, firewall ve isteğe bağlı Let's Encrypt adımlarını içeren Linux kurulum script'i
 
 ## Nasıl Çalışır
 
-BTK tarafından engellenen domainler, BTK DNS sunucuları üzerinden çözümlendiğinde yapılandırılmış engel IP adreslerine yönlendirilir. API şu akışı izler:
+BTK DNS sunucuları, engellenen bir domain için gerçek IP adresi yerine engel sayfasının IP adresini döndürür. API bu farkı şu adımlarla tespit eder:
 
-1. Domain girdisinden `http://`, `https://` ve path bölümünü temizler. `www.` öneki korunur; `www.example.com` ile `example.com` ayrı DNS kayıtları olarak ayrı sorgulanabilir.
-2. Domain formatını RFC 1035'e göre doğrular.
-3. Yapılandırılmış DNS sunucularını sırayla dener, ilk başarılı yanıtı kullanır.
-4. Dönen IPv4 ve IPv6 adreslerini `BTK_BLOCKED_IPS` listesiyle karşılaştırır.
+1. Girdiden `http://` veya `https://` önekini ve path bölümünü çıkarır.
+2. Domain formatını doğrular.
+3. DNS sunucularını sırayla dener ve ilk başarılı yanıtı kullanır.
+4. Dönen IP adreslerini `BTK_BLOCKED_IPS` listesiyle karşılaştırır.
 
-Bu yöntem yalnızca DNS bazlı engelleri tespit eder; IP veya SNI bazlı engelleri tespit etmez.
+`www.` öneki korunur. `www.example.com` ve `example.com` ayrı DNS kayıtlarıdır, bu yüzden ayrı ayrı sorgulanır.
+
+**Kapsam:** API yalnızca DNS tabanlı engelleri tespit eder. IP veya SNI tabanlı engelleri tespit etmez.
 
 ## Gereksinimler
 
-- Go 1.27.5 veya daha yeni bir Go sürümü (yalnızca derleme için)
-- BTK DNS sunucularına ağ erişimi
-- Doğru sonuçlar için Türkiye IP bloklarında çalışan bir sunucu
+| Gereksinim                                          | Ne zaman gerekir                  |
+|-----------------------------------------------------|-----------------------------------|
+| BTK DNS sunucularına UDP 53 üzerinden ağ erişimi    | Her zaman                         |
+| Türkiye IP bloklarında çalışan bir sunucu           | Doğru sonuç almak için her zaman  |
+| Linux (`amd64` veya `arm64`), systemd, root yetkisi | Hazır release'i sunucuya kurarken |
+| Go 1.27.5 veya daha yeni bir sürüm                  | Yalnızca kaynak koddan derlerken  |
 
 ## Hızlı Başlangıç
+
+Kaynak koddan derleyip yerelde çalıştırmak için:
 
 ```bash
 git clone https://github.com/KilimcininKorOglu/btk-sorgu-go.git
@@ -53,35 +69,54 @@ cp .env.example .env
 make run
 ```
 
-Sunucu varsayılan olarak `http://localhost:8080` adresinde dinler.
+Windows'ta son iki komut yerine `copy .env.example .env` ve `build.bat run` kullanın.
 
-## API Endpoint'leri
-
-### `GET /`
-
-API adı, version bilgisi, endpoint listesi ve güncel konfigürasyonu döndürür.
-
-### `GET /check?domain={domain}` ve `POST /check`
-
-Domain'in engel durumunu kontrol eder. Query string veya JSON gövdesi kullanılabilir:
+Servis varsayılan olarak 8080 portunda çalışır. Çalıştığını doğrulayın:
 
 ```bash
-curl "http://localhost:8080/check?domain=discord.com"
+curl "http://localhost:8080/health"
+```
+
+Sunucuya kurmak için [Sunucuya Kurulum](#sunucuya-kurulum) bölümüne geçin.
+
+## API Referansı
+
+| Endpoint  | Method        | Açıklama                                         |
+|-----------|---------------|--------------------------------------------------|
+| `/check`  | `GET`, `POST` | Domainin engel durumunu sorgular                 |
+| `/check`  | `OPTIONS`     | CORS preflight isteğini yanıtlar                 |
+| `/health` | `GET`         | Servis durumunu ve sürümü döndürür               |
+| `/config` | `GET`         | Aktif konfigürasyonu döndürür                    |
+| `/`       | `GET`         | API adını, sürümü ve endpoint listesini döndürür |
+
+Yanıt gövdeleri JSON biçimindedir. Tanımlı olmayan bir path HTTP 404 ve `{"error":"Not found"}` döndürür.
+
+### Domain Sorgulama
+
+Domain, query parametresi veya JSON gövdesi ile gönderilir:
+
+```bash
+curl "http://localhost:8080/check?domain=example.com"
 
 curl -X POST "http://localhost:8080/check" \
   -H "Content-Type: application/json" \
-  -d '{"domain":"discord.com"}'
+  -d '{"domain":"example.com"}'
 ```
 
-Başarılı response örneği:
+- İkisi birlikte gönderilirse query parametresi geçerli olur.
+- `POST` gövdesi en fazla 1024 byte olabilir.
+- Domain en fazla 253 karakter olabilir ve yalnızca ASCII karakter içerebilir. Türkçe karakterli domainleri punycode biçiminde (`xn--...`) gönderin.
+- Port içeren girdiler (`example.com:8443`) geçersiz sayılır.
+
+Engellenen bir domain için örnek response:
 
 ```json
 {
-  "domain": "discord.com",
+  "domain": "example.com",
   "timestamp": 1764196530,
   "success": true,
   "is_blocked": true,
-  "dns_server": "195.175.39.40",
+  "dns_server": "195.175.39.39",
   "resolved_ips": ["195.175.254.2"],
   "blocked_ip": "195.175.254.2",
   "query_time": "12:34:56.789",
@@ -90,19 +125,56 @@ Başarılı response örneği:
 }
 ```
 
-`success` değeri `false` olduğunda `error` alanı açıklama içerir. Geçersiz domain, bozuk JSON veya DNS çözümleme hataları HTTP 400 döndürür. `POST` gövdesi 1 KB ile sınırlıdır.
-
-### `GET /health`
-
-API'nin çalıştığını ve build version bilgisini döndürür:
+Başarısız bir sorgu için örnek response:
 
 ```json
-{ "status": "healthy", "timestamp": 1764196530, "version": "1.0.3" }
+{
+  "domain": "gecersiz_domain",
+  "timestamp": 1764196530,
+  "success": false,
+  "is_blocked": false,
+  "error": "Geçersiz domain formatı"
+}
 ```
 
-### `GET /config`
+| Alan               | Tip      | Açıklama                                                                  |
+|--------------------|----------|---------------------------------------------------------------------------|
+| `domain`           | string   | Temizlenmiş domain                                                        |
+| `timestamp`        | number   | Sorgu zamanı (Unix, saniye)                                               |
+| `success`          | boolean  | Sorgunun tamamlanıp tamamlanmadığı                                        |
+| `is_blocked`       | boolean  | Domainin engelli olup olmadığı. Yalnızca `success: true` iken geçerlidir. |
+| `dns_server`       | string   | Yanıt veren DNS sunucusu. Port 53 ise yazılmaz.                           |
+| `resolved_ips`     | string[] | DNS sunucusunun döndürdüğü IP adresleri                                   |
+| `blocked_ip`       | string   | Eşleşen engel adresi. Yalnızca engelli domainlerde bulunur.               |
+| `query_time`       | string   | Sorgunun bittiği an, sunucunun yerel saatiyle                             |
+| `response_time_ms` | number   | Sorgu süresi (milisaniye)                                                 |
+| `server_location`  | string   | `SERVER_LOCATION` değeri                                                  |
+| `error`            | string   | Hata açıklaması. Yalnızca `success: false` iken bulunur.                  |
 
-Aktif runtime konfigürasyonunu döndürür:
+> **Önemli:** Önce `success` alanını kontrol edin. Başarısız bir sorguda `is_blocked` her zaman `false` olur. Bu değer domainin engelsiz olduğunu göstermez.
+
+`/check` için HTTP durum kodları:
+
+| Kod   | Durum                                                                                       |
+|-------|---------------------------------------------------------------------------------------------|
+| `200` | Sorgu tamamlandı. Sonuç `is_blocked` alanındadır.                                           |
+| `400` | Domain boş veya geçersiz, JSON bozuk, gövde çok büyük ya da DNS çözümlemesi başarısız oldu. |
+
+Var olmayan bir domain de DNS çözümlemesi başarısız olduğu için `400` döndürür.
+
+### Sağlık Kontrolü
+
+`GET /health`
+
+```json
+{ "status": "healthy", "timestamp": 1764196530, "version": "1.1.0" }
+```
+
+Bu endpoint yalnızca servisin çalıştığını gösterir. BTK DNS sunucularına erişimi kontrol etmez.
+
+### Aktif Konfigürasyon
+
+`GET /config`
 
 ```json
 {
@@ -113,28 +185,44 @@ Aktif runtime konfigürasyonunu döndürür:
 }
 ```
 
-### `OPTIONS /check`
-
-CORS preflight isteklerini karşılar; `Access-Control-Allow-Origin: *` döndürür.
-
 ## Konfigürasyon
 
-`.env.example` dosyasını `.env` olarak kopyalayın. Ayarlar environment variable'lar üzerinden yapılır:
+Ayarlar, servisin çalışma dizinindeki `.env` dosyasından veya aynı adlı environment variable'lardan okunur. Örnek dosya: [`.env.example`](.env.example).
 
-| Değişken          | Varsayılan                           | Hot-reload | Açıklama                                                                |
-|-------------------|--------------------------------------|------------|-------------------------------------------------------------------------|
-| `PORT`            | `8080`                               | Hayır      | API'nin dinleyeceği port. Yalnızca başlangıçta okunur.                  |
-| `SERVER_LOCATION` | `Unknown`                            | Evet       | Response içindeki sunucu lokasyonu. Boşluklar `_` karakterine çevrilir. |
-| `BTK_DNS_SERVERS` | `195.175.39.39,195.175.39.40`        | Evet       | Virgülle ayrılmış DNS sunucuları. Port belirtilmezse `:53` eklenir.     |
-| `BTK_BLOCKED_IPS` | `195.175.254.2,2a01:358:4014:a00::3` | Evet       | Virgülle ayrılmış engel IPv4 ve IPv6 adresleri.                         |
+| Değişken          | Varsayılan                           | Hot-reload | Açıklama                                                              |
+|-------------------|--------------------------------------|------------|-----------------------------------------------------------------------|
+| `PORT`            | `8080`                               | Hayır      | HTTP portu                                                            |
+| `SERVER_LOCATION` | `Unknown`                            | Evet       | Response'a eklenen konum bilgisi. Boşluklar `_` karakterine çevrilir. |
+| `BTK_DNS_SERVERS` | `195.175.39.39,195.175.39.40`        | Evet       | Virgülle ayrılmış DNS sunucuları. Port yazılmazsa `:53` eklenir.      |
+| `BTK_BLOCKED_IPS` | `195.175.254.2,2a01:358:4014:a00::3` | Evet       | Virgülle ayrılmış engel sayfası IPv4 ve IPv6 adresleri                |
 
-`.env` dosyası iki saniyede bir kontrol edilir. `BTK_DNS_SERVERS`, `BTK_BLOCKED_IPS` veya `SERVER_LOCATION` değiştiğinde yeni değerler otomatik yüklenir. `PORT` değişikliği için uygulamayı yeniden başlatmak gerekir.
+**Öncelik**
 
-## Otomatik Kurulum (Linux)
+- `.env` içindeki değerler, aynı adlı environment variable'ların yerine geçer.
+- `.env` dosyası zorunlu değildir. Dosya yoksa environment variable'lar, onlar da yoksa varsayılan değerler kullanılır.
+- `.env` okunamazsa veya biçimi bozuksa servis log'a `[WARN]` yazar ve environment variable'larla çalışmaya devam eder.
 
-`install.sh`, en son release'i indirir, `/opt/btk-sorgu-go` altına kurar, systemd servisini başlatır, nginx reverse proxy'yi (80 -> 127.0.0.1:8080) yapılandırır ve firewall'da 80/443 portlarını açar. Servis portu (8080) yalnızca localhost'ta dinler. Ubuntu/Debian (ufw) ve RHEL/CentOS/Rocky/AlmaLinux/Fedora (firewalld) desteklenir. Script `amd64` ve `arm64` mimarilerini otomatik algılar.
+**Hot-reload**
 
-Güvenlik için script'i indirip inceledikten sonra root olarak çalıştırın:
+- `.env` dosyası iki saniyede bir kontrol edilir ve değişiklikler otomatik uygulanır.
+- `PORT` değişikliği için servisi yeniden başlatın.
+- `.env` dosyasından silinen bir satırın eski değeri, servis yeniden başlatılana kadar geçerli kalır.
+
+**Değer yazarken**
+
+- IPv6 engel adreslerini kısaltılmış standart biçimde yazın (`2a01:358:4014:a00::3`). Adresler metin olarak karşılaştırılır.
+- Her DNS sunucusu için zaman aşımı 5 saniyedir. Bir response en fazla 15 saniye sürebilir, bu yüzden ikiden fazla DNS sunucusu tanımlamayın.
+
+## Sunucuya Kurulum
+
+`install.sh` hazır release'i indirir ve servisi çalışır duruma getirir.
+
+| Dağıtım ailesi                               | Firewall    | Servis kullanıcısı |
+|----------------------------------------------|-------------|--------------------|
+| Debian, Ubuntu                               | `ufw`       | `www-data`         |
+| RHEL, CentOS, Rocky Linux, AlmaLinux, Fedora | `firewalld` | `nobody`           |
+
+Script'i indirin, inceleyin ve root yetkisiyle çalıştırın:
 
 ```bash
 curl -fsSLO https://raw.githubusercontent.com/KilimcininKorOglu/btk-sorgu-go/master/install.sh
@@ -142,124 +230,200 @@ less install.sh
 sudo bash install.sh
 ```
 
-Belirli bir sürüm için argüman verin: `sudo bash install.sh v1.0.3`
+Script şu adımları uygular:
 
-Non-interaktif kurulum ve Let's Encrypt TLS için environment değişkenleri:
+1. Dağıtımı ve işlemci mimarisini algılar.
+2. Release arşivini indirir ve SHA256 değerini `checksums.txt` ile doğrular. `checksums.txt` indirilemezse uyarı verir ve doğrulamayı atlar.
+3. Binary'yi ve `.env` dosyasını `/opt/btk-sorgu-go` dizinine kurar. Mevcut `.env` dosyasını değiştirmez.
+4. `btk-sorgu` systemd servisini oluşturur ve başlatır.
+5. nginx'i 80 portundan `127.0.0.1:8080` adresine reverse proxy olarak ayarlar.
+6. Firewall'da 80 ve 443 portlarını açar.
+7. İstenirse Let's Encrypt sertifikası alır.
+
+> **Çalıştırmadan önce kontrol edin:**
+>
+> - Debian ve Ubuntu'da `ufw` kapalıysa script onu etkinleştirir ve SSH için yalnızca standart kuralı (`OpenSSH` veya 22 portu) ekler. SSH farklı bir portta çalışıyorsa önce o porta izin verin, yoksa sunucuya erişiminiz kesilir.
+> - Debian ve Ubuntu'da nginx'in varsayılan sitesi (`/etc/nginx/sites-enabled/default`) kaldırılır.
+> - nginx ayarı 8080 portuna göre yazılır. `PORT` değerini değiştirirseniz nginx içindeki `proxy_pass` adresini de güncelleyin.
+
+### Kurulum Seçenekleri
+
+| Değişken     | Açıklama                                                                     |
+|--------------|------------------------------------------------------------------------------|
+| `VERSION`    | Kurulacak release tag'i. Boşsa en son sürüm kurulur.                         |
+| `DOMAIN`     | nginx `server_name` değeri ve sertifika alınacak domain                      |
+| `EMAIL`      | Let's Encrypt iletişim adresi. Boşsa sertifika e-posta kaydı olmadan alınır. |
+| `ENABLE_SSL` | `1` ise HTTPS kurulur. `DOMAIN` gerektirir.                                  |
+
+Belirli bir sürümü kurmak için tag'i argüman olarak verin:
+
+```bash
+sudo bash install.sh v1.1.0
+```
+
+HTTPS ile, soru sormadan kurmak için:
 
 ```bash
 sudo DOMAIN=sorgu.example.com EMAIL=admin@example.com ENABLE_SSL=1 bash install.sh
 ```
 
-`ENABLE_SSL=1` ve `DOMAIN` verildiğinde certbot ile 443 ve otomatik yenileme etkinleştirilir. Interaktif çalıştırmada script HTTPS kurulumunu sorar. Script idempotent'tir: tekrar çalıştırıldığında mevcut `.env` korunur, binary ve servis güncellenir.
+`ENABLE_SSL` verilmezse script terminalde HTTPS kurulumunu sorar. Sertifika alınamazsa kurulum durmaz ve servis HTTP üzerinden çalışır.
 
-## Manuel systemd Kurulumu
+### Güncelleme
 
-`install.sh` systemd unit'ini otomatik üretir ve tek doğruluk kaynağıdır. Script kullanmadan elle kurmak için binary'yi yerleştirip aşağıdaki unit şablonunu kullanın. `<arch>` değerini `amd64` veya `arm64` yapın.
-
-```bash
-sudo mkdir -p /opt/btk-sorgu-go
-sudo cp btk-sorgu_linux_<arch> /opt/btk-sorgu-go/
-sudo cp .env.example /opt/btk-sorgu-go/.env
-sudo chmod +x /opt/btk-sorgu-go/btk-sorgu_linux_<arch>
-sudo nano /opt/btk-sorgu-go/.env
-```
-
-Unit dosyasını oluşturun (`/etc/systemd/system/btk-sorgu.service`). Dağıtıma göre kullanıcı ve `ProtectSystem` değeri değişir:
-
-| Dağıtım               | User       | ProtectSystem | ReadWritePaths      |
-|-----------------------|------------|---------------|---------------------|
-| Ubuntu / Debian       | `www-data` | `strict`      | `/opt/btk-sorgu-go` |
-| CentOS / RHEL / Rocky | `nobody`   | `full`        | (kullanılmaz)       |
-
-```ini
-[Unit]
-Description=BTK Engel Kontrol API
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-Type=simple
-User=www-data
-Group=www-data
-WorkingDirectory=/opt/btk-sorgu-go
-ExecStart=/opt/btk-sorgu-go/btk-sorgu_linux_<arch>
-Restart=always
-RestartSec=5
-EnvironmentFile=/opt/btk-sorgu-go/.env
-NoNewPrivileges=true
-ProtectSystem=strict
-ProtectHome=true
-PrivateTmp=true
-ReadWritePaths=/opt/btk-sorgu-go
-StandardOutput=journal
-StandardError=journal
-SyslogIdentifier=btk-sorgu
-
-[Install]
-WantedBy=multi-user.target
-```
+Script'i yeniden çalıştırın, ardından yeni binary'nin devreye girmesi için servisi yeniden başlatın:
 
 ```bash
-sudo systemctl daemon-reload
-sudo systemctl enable --now btk-sorgu
-```
-
-SELinux etkinse (CentOS/RHEL/Rocky) gerekebilecek izinler:
-
-```bash
-sudo semanage fcontext -a -t bin_t "/opt/btk-sorgu-go/btk-sorgu_linux_<arch>"
-sudo restorecon -v /opt/btk-sorgu-go/btk-sorgu_linux_<arch>
-```
-
-Servis yönetimi:
-
-```bash
-sudo systemctl status btk-sorgu
+sudo bash install.sh
 sudo systemctl restart btk-sorgu
-sudo journalctl -u btk-sorgu -f
 ```
+
+`.env` dosyanız korunur. Ancak nginx site ayarı her çalıştırmada yeniden yazılır. HTTPS kullanıyorsanız script'i ilk kurulumdaki `DOMAIN`, `EMAIL` ve `ENABLE_SSL` değerleriyle çalıştırın. nginx ayarına elle eklediğiniz satırları da yeniden ekleyin.
+
+## Manuel Kurulum
+
+Bu bölüm yalnızca binary'yi ve systemd servisini kurar. Reverse proxy, firewall ve HTTPS ayarlarını ayrıca yapmanız gerekir. Komutlar Debian ve Ubuntu içindir.
+
+1. Release arşivini indirin ve doğrulayın. ARM sunucularda `ARCH=arm64` kullanın.
+
+   ```bash
+   ARCH=amd64
+   BASE=https://github.com/KilimcininKorOglu/btk-sorgu-go/releases/latest/download
+   curl -fsSLO "$BASE/btk-sorgu-go_linux_${ARCH}.tar.gz"
+   curl -fsSLO "$BASE/checksums.txt"
+   sha256sum --check --ignore-missing checksums.txt
+   tar -xzf "btk-sorgu-go_linux_${ARCH}.tar.gz"
+   ```
+
+2. Dosyaları yerleştirin.
+
+   ```bash
+   sudo install -d -m 0755 /opt/btk-sorgu-go
+   sudo install -m 0755 btk-sorgu "/opt/btk-sorgu-go/btk-sorgu_linux_${ARCH}"
+   sudo install -m 0640 .env.example /opt/btk-sorgu-go/.env
+   sudo chown -R www-data:www-data /opt/btk-sorgu-go
+   ```
+
+3. `/opt/btk-sorgu-go/.env` dosyasını düzenleyin. Değişkenler [Konfigürasyon](#konfigürasyon) bölümündedir.
+
+4. `/etc/systemd/system/btk-sorgu.service` dosyasını oluşturun. `<arch>` yerine `amd64` veya `arm64` yazın.
+
+   ```ini
+   [Unit]
+   Description=BTK Engel Kontrol API
+   Documentation=https://github.com/KilimcininKorOglu/btk-sorgu-go
+   After=network.target network-online.target
+   Wants=network-online.target
+
+   [Service]
+   Type=simple
+   User=www-data
+   Group=www-data
+   WorkingDirectory=/opt/btk-sorgu-go
+   ExecStart=/opt/btk-sorgu-go/btk-sorgu_linux_<arch>
+   Restart=always
+   RestartSec=5
+   EnvironmentFile=/opt/btk-sorgu-go/.env
+   NoNewPrivileges=true
+   ProtectSystem=strict
+   ProtectHome=true
+   PrivateTmp=true
+   ReadWritePaths=/opt/btk-sorgu-go
+   StandardOutput=journal
+   StandardError=journal
+   SyslogIdentifier=btk-sorgu
+
+   [Install]
+   WantedBy=multi-user.target
+   ```
+
+5. Servisi başlatın.
+
+   ```bash
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now btk-sorgu
+   curl "http://127.0.0.1:8080/health"
+   ```
+
+RHEL ailesinde şu farkları uygulayın:
+
+- `chown` komutunda ve unit dosyasında `www-data` yerine `nobody` kullanın.
+- `ProtectSystem=full` yazın ve `ReadWritePaths` satırını silin.
+- SELinux binary'nin çalışmasını engellerse dosya etiketini ayarlayın:
+
+  ```bash
+  sudo semanage fcontext -a -t bin_t "/opt/btk-sorgu-go/btk-sorgu_linux_<arch>"
+  sudo restorecon -v "/opt/btk-sorgu-go/btk-sorgu_linux_<arch>"
+  ```
+
+## Servis Yönetimi
+
+```bash
+sudo systemctl status btk-sorgu     # Durum
+sudo systemctl restart btk-sorgu    # Yeniden başlatma
+sudo journalctl -u btk-sorgu -f     # Canlı log
+```
+
+## Güvenlik
+
+API'de kimlik doğrulama yoktur. Servisi internete açmadan önce şunları değerlendirin:
+
+- **Port erişimi:** Servis bütün ağ arayüzlerini dinler. `install.sh` firewall'da 8080 portunu açmaz. Manuel kurulumda bu portu dışarıya kapatın.
+- **Rate limiting:** Her geçerli `/check` isteği dışarıya DNS sorgusu gönderir ve uygulamada istek sınırı yoktur. Sınırı reverse proxy üzerinde tanımlayın (örneğin nginx `limit_req`). `install.sh` bu sınırı eklemez.
+- **`/config` ve `/` endpoint'leri:** DNS sunucularını ve engel adreslerini herkese gösterir. Gerekirse erişimi reverse proxy üzerinde kısıtlayın.
+- **CORS:** `/check` bütün origin'lere açıktır (`Access-Control-Allow-Origin: *`).
+
+## Sorun Giderme
+
+| Belirti                                              | Olası neden                                                                   | Çözüm                                                                                               |
+|------------------------------------------------------|-------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------|
+| `DNS çözümlemesi başarısız` hatası                   | Domain yok veya BTK DNS sunucularına erişilemiyor                             | Ayrıntı için servis log'una bakın. `dig @195.175.39.39 example.com` ile erişimi test edin.          |
+| Engelli bir domain `is_blocked: false` dönüyor       | Engel DNS tabanlı değil, engel adresi listede yok veya sunucu Türkiye dışında | `resolved_ips` değerini inceleyin. Yeni bir engel adresi varsa `BTK_BLOCKED_IPS` listesine ekleyin. |
+| `.env` değişikliği uygulanmıyor                      | Dosyanın biçimi bozuk veya değişen ayar `PORT`                                | Log'da `[WARN]` satırı arayın. `PORT` için servisi yeniden başlatın.                                |
+| Güncellemeden sonra `/health` eski sürümü gösteriyor | Servis eski binary ile çalışıyor                                              | `sudo systemctl restart btk-sorgu` çalıştırın.                                                      |
 
 ## Geliştirme
 
-Linux ve macOS'ta `make`, Windows'ta `build.bat` kullanın. Yerel geliştirme tüm platformlarda mümkündür; yalnızca release artefaktları Linux'a özeldir.
+Linux ve macOS'ta `make`, Windows'ta `build.bat` kullanın. Hedef adları aynıdır, örneğin `make test` yerine `build.bat test`.
 
-| Komut               | Açıklama                                                                                        |
-|---------------------|-------------------------------------------------------------------------------------------------|
-| `make build`        | `bin/btk-sorgu_<GOOS>_<GOARCH>` binary'sini oluşturur.                                          |
-| `make run`          | Build alır ve API sunucusunu başlatır.                                                          |
-| `make test`         | Tüm Go testlerini çalıştırır.                                                                   |
-| `make test-race`    | Race detector ile test çalıştırır.                                                              |
-| `make test-cover`   | Coverage ile test çalıştırır.                                                                   |
-| `make test-verbose` | Testleri ayrıntılı çıktıyla çalıştırır.                                                         |
-| `make bench`        | Benchmark testlerini çalıştırır.                                                                |
-| `make fmt`          | Go dosyalarını formatlar.                                                                       |
-| `make vet`          | `go vet ./...` çalıştırır.                                                                      |
-| `make cyclo`        | Cyclomatic complexity değeri 10'u aşan fonksiyon varsa hata verir.                              |
-| `make lint`         | Sırasıyla `make fmt`, `make vet` ve `make cyclo` çalıştırır. Kaynak dosyalarını değiştirebilir. |
-| `make clean`        | Build çıktısını kaldırır ve `go clean` çalıştırır.                                              |
+| Komut               | Açıklama                                                                   |
+|---------------------|----------------------------------------------------------------------------|
+| `make help`         | Hedefleri listeler                                                         |
+| `make build`        | Çalıştığı platform için `bin/btk-sorgu_<GOOS>_<GOARCH>` binary'sini derler |
+| `make run`          | Derler ve servisi başlatır                                                 |
+| `make test`         | Bütün testleri çalıştırır                                                  |
+| `make test-race`    | Testleri race detector ile çalıştırır                                      |
+| `make test-cover`   | Testleri coverage ile çalıştırır                                           |
+| `make test-verbose` | Testleri ayrıntılı çıktıyla çalıştırır                                     |
+| `make bench`        | Benchmark'ları çalıştırır                                                  |
+| `make fmt`          | Kaynak dosyalarını formatlar                                               |
+| `make vet`          | `go vet` çalıştırır                                                        |
+| `make cyclo`        | Cyclomatic complexity değeri 10'u aşan bir fonksiyon varsa hata verir      |
+| `make lint`         | `fmt`, `vet` ve `cyclo` hedeflerini çalıştırır. Dosyaları değiştirebilir.  |
+| `make clean`        | Build çıktısını siler                                                      |
 
-Windows'ta eşdeğer komutlar `build.bat build`, `build.bat run`, `build.bat help` biçimindedir. Tek bir testi çalıştırmak için `go test -run '^TestName$' .` kullanın.
+`build.bat build` çıktısı `bin\btk-sorgu.exe` dosyasıdır.
 
-## Build ve Release
-
-Sürüm bilgisi build sırasında linker flags ile binary'ye enjekte edilir; `--version` çıktısı version, commit ve build tarihini gösterir. Yerel doğrulama:
+Tek bir testi çalıştırmak için:
 
 ```bash
-make build
-./bin/btk-sorgu_linux_amd64 --version
+go test -count=1 -run '^TestName$' .
 ```
 
-Release, `v*` formatındaki bir tag push edildiğinde GitHub Actions üzerinden GoReleaser ile üretilir. Release artefaktları yalnızca **Linux** içindir:
+Testler ağ erişimi gerektirmez. Uygulama kodu `main.go`, testler `main_test.go` dosyasındadır.
 
-- Linux amd64 ve arm64
-- `CGO_ENABLED=0`
-- `tar.gz` arşivleri + `checksums.txt`
+## Release Süreci
 
-## Operasyonel Notlar
+Sürüm numarası yalnızca git tag'inden gelir ve derleme sırasında binary'ye yazılır. Bir binary'nin sürümünü, commit'ini ve derleme tarihini `--version` ile görebilirsiniz:
 
-- BTK DNS sunucularına erişim yoksa DNS çözümleme timeout ile sonuçlanabilir. Resolver ve context timeout değerleri 5 saniyedir.
-- `SERVER_LOCATION` yalnızca response bilgisi olarak kullanılır, sunucunun gerçek lokasyonunu doğrulamaz.
-- `/config` endpoint'i aktif DNS sunucularını, engel IP'lerini ve server location bilgisini döndürür. Public erişime açmadan önce deployment gereksinimlerini değerlendirin.
-- `/check` endpoint'inde CORS tüm origin'lere açıktır ve API'de authentication bulunmaz. Public erişim kararını reverse proxy, firewall veya uygulama katmanında verin.
-- `/check` her istekte dışa DNS sorgusu tetikler ve uygulama içi rate limiting yoktur. İstek başına DNS yükünü ve kötüye kullanımı sınırlamak için rate limiting'i reverse proxy (örneğin nginx `limit_req`) katmanında yapılandırın.
+```bash
+/opt/btk-sorgu-go/btk-sorgu_linux_amd64 --version
+```
 
+`v*` biçimindeki bir tag push edildiğinde GitHub Actions, GoReleaser ile yeni bir release yayınlar. Release şu dosyaları içerir:
+
+- `btk-sorgu-go_linux_amd64.tar.gz`
+- `btk-sorgu-go_linux_arm64.tar.gz`
+- `checksums.txt`
+
+Diğer platformlar için kaynak koddan derleyin. Sürümler arasındaki değişiklikler [CHANGELOG.md](CHANGELOG.md) dosyasındadır.
