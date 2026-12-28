@@ -409,14 +409,35 @@ func writeEnvAt(t *testing.T, content string, modTime time.Time) {
 	}
 }
 
-// TestReloadIfChanged verifies a newer .env file is applied once and an unchanged or missing one is not read
-func TestReloadIfChanged(t *testing.T) {
+// useEnvDir runs the test in an empty working directory with a known configuration
+func useEnvDir(t *testing.T) {
+	t.Helper()
 	t.Chdir(t.TempDir())
 	// Setenv restores the values that godotenv.Overload writes into the process environment
 	for _, name := range []string{"BTK_DNS_SERVERS", "BTK_BLOCKED_IPS", "SERVER_LOCATION"} {
 		t.Setenv(name, "")
 	}
 	useConfig(t, &Config{DNSServers: []string{"9.9.9.9:53"}, BlockedIPs: []string{"195.175.254.2"}, ServerLocation: "Start"})
+}
+
+// TestReloadAppliesRestoredBackup verifies a .env file replaced by an older one is applied
+func TestReloadAppliesRestoredBackup(t *testing.T) {
+	useEnvDir(t)
+	current := time.Now().Truncate(time.Second)
+	backup := current.Add(-24 * time.Hour)
+
+	writeEnvAt(t, "SERVER_LOCATION=Backup\n", backup)
+	if got := reloadIfChanged(current); !got.Equal(backup) {
+		t.Errorf("returned time = %v, want %v", got, backup)
+	}
+	if got := config.GetServerLocation(); got != "Backup" {
+		t.Errorf("location = %q, want Backup", got)
+	}
+}
+
+// TestReloadIfChanged verifies a newer .env file is applied once and an unchanged or missing one is not read
+func TestReloadIfChanged(t *testing.T) {
+	useEnvDir(t)
 	first := time.Now().Add(-time.Hour).Truncate(time.Second)
 
 	if got := reloadIfChanged(first); !got.Equal(first) || config.GetServerLocation() != "Start" {

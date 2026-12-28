@@ -208,11 +208,12 @@ func watchConfigFile() {
 	}
 }
 
-// reloadIfChanged reloads the configuration when the .env file is newer than lastModTime
-// and returns the modification time to compare with next
+// reloadIfChanged reloads the configuration when the modification time of the .env file
+// is not lastModTime, and returns the time to compare with next. An older time is a
+// change too: a restored backup keeps its own time.
 func reloadIfChanged(lastModTime time.Time) time.Time {
 	info, err := os.Stat(envFile)
-	if err != nil || !info.ModTime().After(lastModTime) {
+	if err != nil || info.ModTime().Equal(lastModTime) {
 		return lastModTime
 	}
 	log.Println("[INFO] .env dosyası değişti, konfigürasyon yeniden yükleniyor...")
