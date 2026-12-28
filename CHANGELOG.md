@@ -2,6 +2,22 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.1.1] - 2026-12-28
+
+### Changed
+- Add the MIT license and ship it in the release archives
+- Rewrite the README against the current code and installer
+- Publish the CHANGELOG section of a version as its release notes
+
+### Fixed
+- Wait for in-flight requests before exiting on a stop signal
+- Installer: download the requested release instead of one named after the distribution version, which made every install fail
+- Installer: exit 0 after a successful install
+- Installer: restart the service when an update replaces the binary
+- Installer: keep an existing nginx site file, with its HTTPS and manual settings, on an update
+- Installer: put a domain entered at the prompt into the nginx site so certbot can install the certificate
+- Installer: stop describing port 8080 as localhost-only
+
 ## [1.1.0] - 2026-12-28
 
 ### Changed
