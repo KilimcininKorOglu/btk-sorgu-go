@@ -494,7 +494,9 @@ func (q dnsQuery) parseReply(message []byte) (dnsReply, error) {
 		question.Type != q.question.Type || question.Class != q.question.Class {
 		return dnsReply{}, errors.New("dns reply does not match the query")
 	}
-	return reply, reply.parser.SkipAllQuestions()
+	// Go does not order this call against a read of reply in one return statement
+	err = reply.parser.SkipAllQuestions()
+	return reply, err
 }
 
 // dnsReply is a checked reply whose parser stands at the answer section
