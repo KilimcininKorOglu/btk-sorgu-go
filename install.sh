@@ -307,11 +307,16 @@ sshPorts() {
 
 # setupFirewall opens 80/443 (never 8080). The app listens on all interfaces, so the firewall keeps 8080 closed.
 setupFirewall() {
+	local ports port
 	if [[ "${FIREWALL}" == "ufw" ]]; then
 		ensureCommand ufw ufw
 		if ! ufw status | grep -q "Status: active"; then
 			# Allow SSH first so enabling ufw cannot lock out the session
 			ufw allow OpenSSH 2>/dev/null || ufw allow 22/tcp
+			# "sshd -T" needs this directory, which is missing while a socket-activated sshd is idle
+			install -d -m 0755 /run/sshd
+			ports="$(sshPorts)" || die "SSH portu 'sshd -T' ile okunamadı, erişiminiz kesilmesin diye ufw etkinleştirilmedi."
+			for port in ${ports}; do ufw allow "${port}/tcp"; done
 			ufw --force enable
 		fi
 		ufw allow 80/tcp
@@ -320,7 +325,6 @@ setupFirewall() {
 		ensureCommand firewall-cmd firewalld
 		if ! systemctl is-active --quiet firewalld; then
 			# firewalld opens port 22 only, so starting it could lock out the session
-			local ports port
 			ports="$(sshPorts)" || die "SSH portu 'sshd -T' ile okunamadı, erişiminiz kesilmesin diye firewalld başlatılmadı."
 			for port in ${ports}; do firewall-offline-cmd --add-port="${port}/tcp"; done
 		fi

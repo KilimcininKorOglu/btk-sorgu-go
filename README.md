@@ -307,7 +307,7 @@ Script şu adımları uygular:
 
 > **Çalıştırmadan önce kontrol edin:**
 >
-> - Debian ve Ubuntu'da `ufw` kapalıysa script onu etkinleştirir ve SSH için yalnızca standart kuralı (`OpenSSH` veya 22 portu) ekler. SSH farklı bir portta çalışıyorsa önce o porta izin verin, yoksa sunucuya erişiminiz kesilir.
+> - Firewall (`ufw` veya `firewalld`) kapalıysa script onu etkinleştirir. Öncesinde `sshd` ayarındaki SSH portlarına izin verir. Port okunamazsa firewall etkinleştirilmez ve kurulum durur. Sunucuda SSH dışında dışarıya açık servisler varsa portlarına önceden izin verin.
 > - Debian ve Ubuntu'da nginx'in varsayılan sitesi (`/etc/nginx/sites-enabled/default`) kaldırılır.
 > - `DOMAIN` verilmezse API, nginx'in 80 portundaki varsayılan sitesi olur. RHEL 8 ailesinde bunun için `/etc/nginx/nginx.conf` içindeki `default_server` ifadesi kaldırılır ve dosyanın eski hali `nginx.conf.btk-sorgu.bak` adıyla saklanır.
 > - nginx ayarı 8080 portuna göre yazılır. `PORT` değerini değiştirirseniz nginx içindeki `proxy_pass` adresini de güncelleyin.
