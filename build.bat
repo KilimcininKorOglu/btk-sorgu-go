@@ -76,6 +76,13 @@ goto %~1
     call :cyclo
     goto end
 
+:security
+    go run github.com/securego/gosec/v2/cmd/gosec@v2.31.0 -quiet ./... || goto end
+    :: govulncheck runs on the go.mod version, because CI and the releases are built with it
+    for /f "tokens=*" %%i in ('go list -m -f "{{.GoVersion}}"') do set GOTOOLCHAIN=go%%i
+    go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+    goto end
+
 :help
     echo Kullanılabilir komutlar:
     echo   build        - Binary'yi bin\ dizinine derler
@@ -90,6 +97,7 @@ goto %~1
     echo   vet          - go vet çalıştırır
     echo   cyclo        - Cyclomatic complexity değeri 10'u aşan fonksiyonları raporlar
     echo   lint         - fmt, vet ve cyclo çalıştırır
+    echo   security     - gosec ve govulncheck ile güvenlik taraması yapar
     goto end
 
 :end

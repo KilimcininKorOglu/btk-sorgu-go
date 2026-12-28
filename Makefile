@@ -1,4 +1,4 @@
-.PHONY: build clean test test-race test-cover test-verbose bench run fmt vet cyclo lint help
+.PHONY: build clean test test-race test-cover test-verbose bench run fmt vet cyclo lint security help
 
 BINARY_NAME=btk-sorgu
 BUILD_DIR=bin
@@ -47,6 +47,11 @@ cyclo:
 
 lint: fmt vet cyclo
 
+# govulncheck runs on the go.mod version, because CI and the releases are built with it
+security:
+	go run github.com/securego/gosec/v2/cmd/gosec@v2.31.0 -quiet ./...
+	GOTOOLCHAIN=go$(shell go list -m -f '{{.GoVersion}}') go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+
 help:
 	@echo "Kullanılabilir hedefler:"
 	@echo "  build        - Binary'yi bin/ dizinine derler"
@@ -61,3 +66,4 @@ help:
 	@echo "  vet          - go vet çalıştırır"
 	@echo "  cyclo        - Cyclomatic complexity değeri 10'u aşan fonksiyonları raporlar"
 	@echo "  lint         - fmt, vet ve cyclo çalıştırır"
+	@echo "  security     - gosec ve govulncheck ile güvenlik taraması yapar"
