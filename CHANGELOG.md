@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.2.0] - 2026-12-28
+
+### Added
+- Docker image for amd64 and arm64 at `ghcr.io/kilimcininkoroglu/btk-sorgu-go`, and a `compose.yaml` that runs it on `127.0.0.1:8630`
+
+### Changed
+- Build the Docker image and check its health on every CI run
+
 ## [1.1.1] - 2026-12-28
 
 ### Changed
