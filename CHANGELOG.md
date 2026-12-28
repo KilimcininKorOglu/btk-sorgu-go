@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.1.0] - 2026-12-28
+
+### Changed
+- Bump Go floor to 1.27.5 to clear called stdlib CVEs
+- Enforce a cyclomatic complexity limit of 10 in `make lint` and `build.bat lint`
+- Add a daily workflow that deletes leftover artifacts and stale caches
+- State the Go 1.27.5 build requirement in README
+
+### Fixed
+- Report a malformed .env file instead of silently ignoring the load error
+
 ## [1.0.7] - 2026-07-27
 
 ### Changed
