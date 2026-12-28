@@ -33,8 +33,9 @@ var (
 	buildDate = "unknown"
 )
 
-// RFC 1035 compliant domain validation regex (compiled once)
-var domainRegex = regexp.MustCompile(`^([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}$`)
+// RFC 1035 compliant domain validation regex (compiled once).
+// The top-level domain is either letters only or a punycode label (xn--).
+var domainRegex = regexp.MustCompile(`^([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+([a-zA-Z]{2,63}|[xX][nN]--[a-zA-Z0-9-]{0,58}[a-zA-Z0-9])$`)
 
 // Config holds the application configuration (hot-reload supported)
 type Config struct {

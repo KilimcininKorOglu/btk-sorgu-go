@@ -40,13 +40,13 @@ func TestCleanDomain(t *testing.T) {
 
 // TestIsValidDomain verifies RFC 1035 format and length limit
 func TestIsValidDomain(t *testing.T) {
-	valid := []string{"example.com", "a.io", "sub.example.co.uk", "xn--nxasmq6b.com", "blog.example.com", "api.v2.example.com", "a.b.c.d.example.com", "cdn-1.assets.example.io"}
+	valid := []string{"example.com", "a.io", "sub.example.co.uk", "xn--nxasmq6b.com", "blog.example.com", "api.v2.example.com", "a.b.c.d.example.com", "cdn-1.assets.example.io", "example.xn--p1ai", "example.XN--P1AI", "example.xn--vermgensberatung-pwb", "example.xn--" + strings.Repeat("a", 59)}
 	for _, d := range valid {
 		if !isValidDomain(d) {
 			t.Errorf("isValidDomain(%q) = false, want true", d)
 		}
 	}
-	invalid := []string{"", "no-tld", "-bad.com", "bad-.com", "exa mple.com", "example", strings.Repeat("a", 254) + ".com"}
+	invalid := []string{"", "no-tld", "-bad.com", "bad-.com", "exa mple.com", "example", strings.Repeat("a", 254) + ".com", "192.0.2.1", "example.123", "example.c-m", "example.xn--", "example.xn--a-", "example.xn--" + strings.Repeat("a", 60), "example." + strings.Repeat("a", 64)}
 	for _, d := range invalid {
 		if isValidDomain(d) {
 			t.Errorf("isValidDomain(%q) = true, want false", d)
