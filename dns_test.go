@@ -2,9 +2,12 @@ package main
 
 import (
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"io"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"slices"
 	"strings"
@@ -309,6 +312,41 @@ func TestCheckDomainUsesSecondServer(t *testing.T) {
 
 	if got := checkDomain("example.com"); !got.Success || got.DNSServer != second.addr {
 		t.Errorf("success=%v dns_server=%q, want the second server %q", got.Success, got.DNSServer, second.addr)
+	}
+}
+
+// TestCheckErrorCodes verifies each failure keeps HTTP 400 and names its cause in error_code
+func TestCheckErrorCodes(t *testing.T) {
+	server := startFakeDNS(t, func(q dnsmessage.Question) fakeAnswer {
+		switch q.Name.String() {
+		case "missing.example.com.":
+			return fakeAnswer{rcode: dnsmessage.RCodeNameError}
+		case "empty.example.com.":
+			return fakeAnswer{}
+		default:
+			return fakeAnswer{rcode: dnsmessage.RCodeRefused}
+		}
+	})
+	useConfig(t, &Config{DNSServers: []string{server.addr}})
+
+	cases := []struct{ method, target, body, want string }{
+		{http.MethodGet, "/check", "", "domain_required"},
+		{http.MethodGet, "/check?domain=not_valid", "", "invalid_domain"},
+		{http.MethodPost, "/check", "{", "invalid_json"},
+		{http.MethodGet, "/check?domain=missing.example.com", "", "domain_not_found"},
+		{http.MethodGet, "/check?domain=empty.example.com", "", "domain_not_found"},
+		{http.MethodGet, "/check?domain=refused.example.com", "", "dns_unreachable"},
+	}
+	for _, c := range cases {
+		rec := httptest.NewRecorder()
+		handleCheck(rec, httptest.NewRequest(c.method, c.target, strings.NewReader(c.body)))
+		var body map[string]any
+		if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+			t.Fatalf("%s %s: %v", c.method, c.target, err)
+		}
+		if rec.Code != http.StatusBadRequest || body["error_code"] != c.want || body["success"] != false {
+			t.Errorf("%s %s = %d %v, want 400 with error_code %q", c.method, c.target, rec.Code, body, c.want)
+		}
 	}
 }
 

@@ -221,9 +221,27 @@ type DNSResponse struct {
 	ResolvedIPs    []string `json:"resolved_ips,omitempty"`
 	BlockedIP      string   `json:"blocked_ip,omitempty"`
 	Error          string   `json:"error,omitempty"`
-	QueryTime      string   `json:"query_time,omitempty"`
+	ErrorCode      string   `json:"error_code,omitempty"`
+	QueryTime     string   `json:"query_time,omitempty"`
 	ResponseTimeMs float64  `json:"response_time_ms,omitempty"`
 	ServerLocation string   `json:"server_location,omitempty"`
+}
+
+// Values of the error_code field. Clients branch on them, so they must not change.
+const (
+	codeDomainRequired = "domain_required"
+	codeInvalidDomain  = "invalid_domain"
+	codeInvalidJSON    = "invalid_json"
+	codeDomainNotFound = "domain_not_found"
+	codeDNSUnreachable = "dns_unreachable"
+)
+
+// failed returns the response as a failure with the given code and message
+func (r DNSResponse) failed(code, message string) DNSResponse {
+	r.Success = false
+	r.ErrorCode = code
+	r.Error = message
+	return r
 }
 
 // checkDomain checks whether the given domain is blocked by BTK
@@ -236,9 +254,7 @@ func checkDomain(domain string) DNSResponse {
 
 	// Domain validation
 	if domain == "" {
-		response.Success = false
-		response.Error = "Domain parametresi boş olamaz"
-		return response
+		return response.failed(codeDomainRequired, "Domain parametresi boş olamaz")
 	}
 
 	// Domain cleaning (http://, https:// and path removed, www. preserved)
@@ -247,41 +263,18 @@ func checkDomain(domain string) DNSResponse {
 
 	// Domain format validation
 	if !isValidDomain(domain) {
-		response.Success = false
-		response.Error = "Geçersiz domain formatı"
-		return response
+		return response.failed(codeInvalidDomain, "Geçersiz domain formatı")
 	}
 
-	var lastError error
-	var resolvedIPs []string
-	var usedServer string
-
-	// Try the BTK DNS servers (from config)
-	for _, dnsServer := range config.GetDNSServers() {
-		ips, err := resolveDNS(domain, dnsServer)
-		if errors.Is(err, errDomainNotFound) {
-			// The server answered, so another server is not asked
-			lastError = err
-			break
-		}
-		if err != nil {
-			lastError = err
-			continue
-		}
-		resolvedIPs = ips
-		usedServer = dnsServer
-		break
+	resolvedIPs, usedServer, err := lookupDomain(domain)
+	if errors.Is(err, errDomainNotFound) {
+		return response.failed(codeDomainNotFound, "Domain için DNS kaydı bulunamadı")
 	}
-
-	if len(resolvedIPs) == 0 {
-		response.Success = false
+	if err != nil {
 		// Log the detailed resolver error server-side only, return a generic message to the client.
 		// domain is already validated by isValidDomain (RFC 1035 regex), which rejects CR/LF and control chars.
-		if lastError != nil {
-			log.Printf("[WARN] DNS çözümleme hatası (%s): %v", domain, lastError) // #nosec G706 -- domain is RFC 1035 validated, no CR/LF possible
-		}
-		response.Error = "DNS çözümlemesi başarısız"
-		return response
+		log.Printf("[WARN] DNS çözümleme hatası (%s): %v", domain, err) // #nosec G706 -- domain is RFC 1035 validated, no CR/LF possible
+		return response.failed(codeDNSUnreachable, "DNS çözümlemesi başarısız")
 	}
 
 	response.Success = true
@@ -303,6 +296,21 @@ func checkDomain(domain string) DNSResponse {
 	response.ServerLocation = config.GetServerLocation()
 
 	return response
+}
+
+// lookupDomain asks the configured DNS servers in order and returns the addresses with
+// the server that gave them. A "no such domain" answer is final; every other error
+// moves on to the next server.
+func lookupDomain(domain string) ([]string, string, error) {
+	err := errors.New("no DNS server is configured")
+	for _, dnsServer := range config.GetDNSServers() {
+		var ips []string
+		ips, err = resolveDNS(domain, dnsServer)
+		if err == nil || errors.Is(err, errDomainNotFound) {
+			return ips, dnsServer, err
+		}
+	}
+	return nil, "", err
 }
 
 // errDomainNotFound reports that the DNS server answered and the domain has no address
@@ -573,11 +581,8 @@ func handleCheck(w http.ResponseWriter, r *http.Request) {
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			// JSON parse error - notify the user
 			if domain == "" {
-				response := DNSResponse{
-					Timestamp: time.Now().Unix(),
-					Success:   false,
-					Error:     "Geçersiz JSON formatı: " + err.Error(),
-				}
+				response := DNSResponse{Timestamp: time.Now().Unix()}.
+					failed(codeInvalidJSON, "Geçersiz JSON formatı: "+err.Error())
 				w.WriteHeader(http.StatusBadRequest)
 				if err := json.NewEncoder(w).Encode(response); err != nil {
 					log.Printf("JSON encode hatası: %v", err)
