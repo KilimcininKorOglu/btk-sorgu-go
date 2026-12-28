@@ -299,6 +299,12 @@ setupNginx() {
 	ok "nginx reverse proxy yapılandırıldı (80 -> 127.0.0.1:${APP_PORT})."
 }
 
+# sshPorts echoes the ports sshd listens on, and nothing on a server without sshd
+sshPorts() {
+	command -v sshd >/dev/null 2>&1 || return 0
+	sshd -T | sed -n 's/^listenaddress .*:\([0-9]\{1,\}\)$/\1/p' | sort -u
+}
+
 # setupFirewall opens 80/443 (never 8080). The app listens on all interfaces, so the firewall keeps 8080 closed.
 setupFirewall() {
 	if [[ "${FIREWALL}" == "ufw" ]]; then
@@ -312,6 +318,12 @@ setupFirewall() {
 		ufw allow 443/tcp
 	else
 		ensureCommand firewall-cmd firewalld
+		if ! systemctl is-active --quiet firewalld; then
+			# firewalld opens port 22 only, so starting it could lock out the session
+			local ports port
+			ports="$(sshPorts)" || die "SSH portu 'sshd -T' ile okunamadı, erişiminiz kesilmesin diye firewalld başlatılmadı."
+			for port in ${ports}; do firewall-offline-cmd --add-port="${port}/tcp"; done
+		fi
 		systemctl enable --now firewalld
 		firewall-cmd --permanent --add-service=http
 		firewall-cmd --permanent --add-service=https
