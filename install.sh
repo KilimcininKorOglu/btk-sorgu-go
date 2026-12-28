@@ -235,9 +235,20 @@ ${listenIPv6}
 EOF
 }
 
+# allowNginxProxy lets nginx connect to the app port under SELinux. The policy of the
+# RHEL family denies it by default, and nginx then answers every request with 502.
+allowNginxProxy() {
+	command -v getenforce >/dev/null 2>&1 || return 0
+	[[ "$(getenforce)" != "Disabled" ]] || return 0
+	ensureCommand setsebool policycoreutils
+	setsebool -P httpd_can_network_relay 1 || die "SELinux izni verilemedi: httpd_can_network_relay"
+	log "SELinux: nginx'in ${APP_PORT} portuna bağlanmasına izin verildi."
+}
+
 # setupNginx installs nginx and configures a reverse proxy to the local app
 setupNginx() {
 	ensureCommand nginx nginx
+	allowNginxProxy
 	if [[ -d /etc/nginx/sites-available ]]; then
 		NGINX_CONF="/etc/nginx/sites-available/${SERVICE_NAME}"
 	else
@@ -340,6 +351,21 @@ maybeSetupTLS() {
 	fi
 }
 
+# verifyNginx checks that nginx forwards the health endpoint to the app
+verifyNginx() {
+	local host scheme="http" port="80" code
+	host="${DOMAIN:-$(siteServerNames | cut -d ' ' -f 1)}"
+	[[ "${host}" != "_" ]] || host="localhost"
+	if siteHasTLS; then scheme="https" port="443"; fi
+	# -k: this checks the forwarding, not the certificate
+	code="$(curl -sk -o /dev/null -w '%{http_code}' --resolve "${host}:${port}:127.0.0.1" "${scheme}://${host}/health")" || true
+	if [[ "${code}" == "200" ]]; then
+		ok "nginx istekleri servise iletiyor."
+	else
+		warn "nginx üzerinden /health yanıtı alınamadı (HTTP ${code}). 'journalctl -u nginx' ve /var/log/nginx/error.log ile inceleyin."
+	fi
+}
+
 # verifyInstall checks the service is up and answering on the health endpoint
 verifyInstall() {
 	systemctl is-active --quiet "${SERVICE_NAME}" || die "Servis aktif değil. 'journalctl -u ${SERVICE_NAME}' ile inceleyin."
@@ -366,6 +392,7 @@ main() {
 	setupFirewall
 	maybeSetupTLS
 	verifyInstall
+	verifyNginx
 
 	# Read the address from the site file, because a kept file can serve a domain and TLS not given in this run
 	local scheme="http" host
