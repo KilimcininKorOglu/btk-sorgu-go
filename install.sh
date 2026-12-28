@@ -296,10 +296,23 @@ setupFirewall() {
 	ok "Firewall: 80/443 açıldı (8080 dışa kapalı)."
 }
 
+# enableCertRenewal starts the certbot timer, which the packages of the RHEL family leave stopped
+enableCertRenewal() {
+	local timer="certbot.timer"
+	[[ "${PKG_MANAGER}" == "apt-get" ]] || timer="certbot-renew.timer"
+	if systemctl enable --now "${timer}"; then
+		ok "Sertifika otomatik yenileniyor (${timer})."
+	else
+		warn "Sertifika otomatik yenilenmeyecek: ${timer} başlatılamadı. Elle çalıştırın: systemctl enable --now ${timer}"
+	fi
+}
+
 # maybeSetupTLS optionally obtains a Let's Encrypt certificate via certbot
 maybeSetupTLS() {
 	if [[ -z "${ENABLE_SSL}" ]] && siteHasTLS; then
 		log "HTTPS zaten kurulu, mevcut ayar korunuyor."
+		# Earlier versions of this script did not start the timer
+		if grep -q '^[[:space:]]*ssl_certificate[[:space:]]\{1,\}/etc/letsencrypt/' "${NGINX_CONF}"; then enableCertRenewal; fi
 		return 0
 	fi
 	# Ask interactively only when ENABLE_SSL was not preset and we have a TTY
@@ -344,7 +357,8 @@ maybeSetupTLS() {
 	# Service and nginx are already up; a TLS failure should not abort the install.
 	# Warn and keep serving over HTTP/80 instead of dying.
 	if certbot --nginx -d "${DOMAIN}" "${emailArgs[@]}" --agree-tos --redirect --non-interactive; then
-		ok "HTTPS etkinleştirildi: https://${DOMAIN} (otomatik yenileme aktif)."
+		ok "HTTPS etkinleştirildi: https://${DOMAIN}"
+		enableCertRenewal
 	else
 		warn "certbot ile sertifika alınamadı; kurulum HTTP/80 üzerinden çalışmaya devam ediyor."
 		warn "Sorunu giderdikten sonra elle çalıştırın: certbot --nginx -d ${DOMAIN}"
