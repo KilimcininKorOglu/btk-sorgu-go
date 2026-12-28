@@ -112,10 +112,10 @@ downloadAndInstall() {
 	local tag="$1"
 	local archive="btk-sorgu-go_linux_${ARCH}.tar.gz"
 	local base="https://github.com/${REPO}/releases/download/${tag}"
-	local tmp
-	tmp="$(mktemp -d)"
-	# Clean up the temp dir on exit
-	trap 'rm -rf "${tmp}"' RETURN
+	# Global, because the EXIT trap runs after this function's locals are gone
+	TMP_DIR="$(mktemp -d)"
+	trap 'rm -rf "${TMP_DIR}"' EXIT
+	local tmp="${TMP_DIR}"
 
 	log "İndiriliyor: ${tag} (${archive})"
 	curl -fsSL -o "${tmp}/${archive}" "${base}/${archive}" || die "Arşiv indirilemedi: ${base}/${archive}"
