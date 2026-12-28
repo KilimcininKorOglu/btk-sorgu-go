@@ -55,13 +55,22 @@ BTK DNS sunucuları, engellenen bir domain için gerçek IP adresi yerine engel 
 
 ## Gereksinimler
 
-| Gereksinim                                          | Ne zaman gerekir                  |
-|-----------------------------------------------------|-----------------------------------|
-| BTK DNS sunucularına UDP 53 üzerinden ağ erişimi    | Her zaman                         |
-| Türkiye IP bloklarında çalışan bir sunucu           | Doğru sonuç almak için her zaman  |
-| Linux (`amd64` veya `arm64`), systemd, root yetkisi | Hazır release'i sunucuya kurarken |
-| Docker ve Docker Compose v2                         | Docker ile kurarken               |
-| Go 1.27.5 veya daha yeni bir sürüm                  | Yalnızca kaynak koddan derlerken  |
+| Gereksinim                                                              | Ne zaman gerekir                  |
+|-------------------------------------------------------------------------|-----------------------------------|
+| `BTK_DNS_SERVERS` sunucularından UDP 53 üzerinden yanıt alabilen bir ağ | Her zaman                         |
+| Linux (`amd64` veya `arm64`), systemd, root yetkisi                     | Hazır release'i sunucuya kurarken |
+| Docker ve Docker Compose v2                                             | Docker ile kurarken               |
+| Go 1.27.5 veya daha yeni bir sürüm                                      | Yalnızca kaynak koddan derlerken  |
+
+> **Ağ erişimi:** Varsayılan DNS sunucuları (`195.175.39.39` ve `195.175.39.40`) Türk Telekom'a aittir ve her ağa yanıt vermez. Türkiye'de bir IP adresi kullanmak tek başına yeterli değildir. Aralık 2026'da yapılan ölçümde Türk Telekom ve Türkiye'deki hosting ağlarının çoğu yanıt aldı. Superonline, TurkNet ve yurt dışı ağları yanıt alamadı.
+
+Kurulumdan önce servisin çalışacağı makinede erişimi test edin:
+
+```bash
+dig +time=4 +tries=1 +short @195.175.39.39 example.com
+```
+
+Komut IP adresi yazdırırsa erişim vardır. Zaman aşımı hatası verirse servis bu ağda her sorguda `DNS çözümlemesi başarısız` hatası döndürür.
 
 ## Hızlı Başlangıç
 
@@ -418,11 +427,11 @@ API'de kimlik doğrulama yoktur. Servisi internete açmadan önce şunları değ
 
 ## Sorun Giderme
 
-| Belirti                                        | Olası neden                                                                   | Çözüm                                                                                               |
-|------------------------------------------------|-------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------|
-| `DNS çözümlemesi başarısız` hatası             | Domain yok veya BTK DNS sunucularına erişilemiyor                             | Ayrıntı için servis log'una bakın. `dig @195.175.39.39 example.com` ile erişimi test edin.          |
-| Engelli bir domain `is_blocked: false` dönüyor | Engel DNS tabanlı değil, engel adresi listede yok veya sunucu Türkiye dışında | `resolved_ips` değerini inceleyin. Yeni bir engel adresi varsa `BTK_BLOCKED_IPS` listesine ekleyin. |
-| `.env` değişikliği uygulanmıyor                | Dosyanın biçimi bozuk veya değişen ayar `PORT`                                | Log'da `[WARN]` satırı arayın. `PORT` için servisi yeniden başlatın.                                |
+| Belirti                                        | Olası neden                                                                                                              | Çözüm                                                                                                                                                               |
+|------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `DNS çözümlemesi başarısız` hatası             | Domain yok veya DNS sunucuları bulunduğunuz ağa yanıt vermiyor                                                           | Servis log'unda `i/o timeout` varsa sorun ağ erişimidir. [Gereksinimler](#gereksinimler) bölümündeki `dig` testini yapın ve servisi yanıt alan bir ağda çalıştırın. |
+| Engelli bir domain `is_blocked: false` dönüyor | Engel DNS tabanlı değil, engel adresi listede yok veya `BTK_DNS_SERVERS` engel uygulamayan bir DNS sunucusunu gösteriyor | `resolved_ips` değerini inceleyin. Yeni bir engel adresi varsa `BTK_BLOCKED_IPS` listesine ekleyin.                                                                 |
+| `.env` değişikliği uygulanmıyor                | Dosyanın biçimi bozuk veya değişen ayar `PORT`                                                                           | Log'da `[WARN]` satırı arayın. `PORT` için servisi yeniden başlatın.                                                                                                |
 
 ## Geliştirme
 
