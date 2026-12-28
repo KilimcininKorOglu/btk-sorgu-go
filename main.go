@@ -17,6 +17,7 @@ import (
 	"os/signal"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -78,30 +79,25 @@ func (c *Config) GetServerLocation() string {
 }
 
 // loadConfig loads configuration from the .env file and the process environment.
-// A missing .env is valid. A .env that cannot be read or parsed is returned as an
-// error after the process environment values are applied.
+// A missing .env is valid. A .env that cannot be read or parsed and every invalid
+// list value are returned as an error after the valid values are applied. A list
+// without a valid value keeps its previous content.
 func (c *Config) loadConfig() error {
 	var envErr error
 	if err := godotenv.Overload(); err != nil && !errors.Is(err, os.ErrNotExist) {
 		envErr = fmt.Errorf(".env okunamadı: %w", err)
 	}
+	dnsServers, dnsErr := readList("BTK_DNS_SERVERS", normalizeDNSServer)
+	blockedIPs, blockedErr := readList("BTK_BLOCKED_IPS", normalizeIP)
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	// DNS servers
-	if dnsServers := os.Getenv("BTK_DNS_SERVERS"); dnsServers != "" {
-		if servers := normalizeDNSServers(parseCommaSeparated(dnsServers)); len(servers) > 0 {
-			c.DNSServers = servers
-		}
+	if len(dnsServers) > 0 {
+		c.DNSServers = dnsServers
 	}
-
-	// Blocked IPs
-	if blockedIPs := os.Getenv("BTK_BLOCKED_IPS"); blockedIPs != "" {
-		ips := parseCommaSeparated(blockedIPs)
-		if len(ips) > 0 {
-			c.BlockedIPs = ips
-		}
+	if len(blockedIPs) > 0 {
+		c.BlockedIPs = blockedIPs
 	}
 
 	// Server location (convert spaces to underscores)
@@ -109,22 +105,55 @@ func (c *Config) loadConfig() error {
 		c.ServerLocation = strings.ReplaceAll(location, " ", "_")
 	}
 
-	return envErr
+	return errors.Join(envErr, dnsErr, blockedErr)
 }
 
-// normalizeDNSServers appends port 53 to servers without a port and brackets bare IPv6 addresses
-func normalizeDNSServers(servers []string) []string {
-	for i, server := range servers {
-		if _, _, err := net.SplitHostPort(server); err == nil {
+// readList reads a comma-separated environment variable and returns its normalized
+// valid values, with an error that names each invalid value
+func readList(name string, normalize func(string) (string, bool)) ([]string, error) {
+	var values []string
+	var errs []error
+	for _, item := range parseCommaSeparated(os.Getenv(name)) {
+		value, ok := normalize(item)
+		if !ok {
+			errs = append(errs, fmt.Errorf("%s içindeki geçersiz değer atlandı: %q", name, item))
 			continue
 		}
-		if strings.Contains(server, ":") {
-			servers[i] = "[" + server + "]:53"
-		} else {
-			servers[i] = server + ":53"
+		values = append(values, value)
+	}
+	return values, errors.Join(errs...)
+}
+
+// dnsServerNameRegex matches a DNS server given by host name. The last label starts
+// with a letter, so an incomplete IPv4 address does not pass as a name.
+var dnsServerNameRegex = regexp.MustCompile(`^([a-zA-Z0-9_-]+\.)*[a-zA-Z_][a-zA-Z0-9_-]*$`)
+
+// normalizeDNSServer returns the server as host:port. Port 53 is the default, and an
+// IPv6 address without a port may be written with or without brackets.
+func normalizeDNSServer(server string) (string, bool) {
+	host, port, err := net.SplitHostPort(server)
+	if err != nil {
+		host, port = server, "53"
+		if strings.HasPrefix(server, "[") && strings.HasSuffix(server, "]") {
+			host = server[1 : len(server)-1]
 		}
 	}
-	return servers
+	if number, err := strconv.ParseUint(port, 10, 16); err != nil || number == 0 {
+		return "", false
+	}
+	if _, err := netip.ParseAddr(host); err != nil && !dnsServerNameRegex.MatchString(host) {
+		return "", false
+	}
+	return net.JoinHostPort(host, port), true
+}
+
+// normalizeIP returns the address in the form resolveDNS uses, so equal addresses compare equal
+func normalizeIP(ip string) (string, bool) {
+	addr, err := netip.ParseAddr(ip)
+	if err != nil {
+		return "", false
+	}
+	return addr.String(), true
 }
 
 // parseCommaSeparated converts a comma-separated string into a slice

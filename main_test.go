@@ -157,6 +157,66 @@ func TestLoadConfigPortNormalization(t *testing.T) {
 	}
 }
 
+// loadFromEnv loads a configuration from process environment values without a .env file
+func loadFromEnv(t *testing.T, c *Config, dnsServers, blockedIPs string) error {
+	t.Helper()
+	t.Chdir(t.TempDir())
+	t.Setenv("BTK_DNS_SERVERS", dnsServers)
+	t.Setenv("BTK_BLOCKED_IPS", blockedIPs)
+	t.Setenv("SERVER_LOCATION", "")
+	return c.loadConfig()
+}
+
+// TestLoadConfigSkipsInvalidValues verifies invalid values are reported by name and the valid ones apply
+func TestLoadConfigSkipsInvalidValues(t *testing.T) {
+	c := &Config{}
+	err := loadFromEnv(t, c,
+		"8.8.8.8:0, 8.8.8.8:70000, 195.175.39, bad host, [::1, 8.8.4.4, dns.example.com:5353",
+		"not-an-ip, 195.175.254, 195.175.254.2")
+	if err == nil {
+		t.Fatal("loadConfig returned nil for invalid values")
+	}
+	for _, invalid := range []string{"8.8.8.8:0", "8.8.8.8:70000", `"195.175.39"`, "bad host", `"[::1"`, "not-an-ip", `"195.175.254"`} {
+		if !strings.Contains(err.Error(), invalid) {
+			t.Errorf("the error does not name %s: %v", invalid, err)
+		}
+	}
+	if got, want := c.GetDNSServers(), []string{"8.8.4.4:53", "dns.example.com:5353"}; !slices.Equal(got, want) {
+		t.Errorf("DNS servers = %v, want %v", got, want)
+	}
+	if got, want := c.GetBlockedIPs(), []string{"195.175.254.2"}; !slices.Equal(got, want) {
+		t.Errorf("blocked IPs = %v, want %v", got, want)
+	}
+}
+
+// TestLoadConfigKeepsListWithoutValidValue verifies a list of only invalid values changes nothing
+func TestLoadConfigKeepsListWithoutValidValue(t *testing.T) {
+	c := &Config{DNSServers: []string{"9.9.9.9:53"}, BlockedIPs: []string{"195.175.254.2"}}
+	if err := loadFromEnv(t, c, "8.8.8.8:0", "not-an-ip"); err == nil {
+		t.Fatal("loadConfig returned nil for invalid values")
+	}
+	if got := c.GetDNSServers(); !slices.Equal(got, []string{"9.9.9.9:53"}) {
+		t.Errorf("DNS servers changed: %v", got)
+	}
+	if got := c.GetBlockedIPs(); !slices.Equal(got, []string{"195.175.254.2"}) {
+		t.Errorf("blocked IPs changed: %v", got)
+	}
+}
+
+// TestLoadConfigNormalizesIPv6 verifies bracketed DNS addresses and every IPv6 spelling of a block address work
+func TestLoadConfigNormalizesIPv6(t *testing.T) {
+	c := &Config{}
+	if err := loadFromEnv(t, c, "[2001:db8::1], [2001:db8::2]:5353", "2A01:0358:4014:0A00:0:0:0:3"); err != nil {
+		t.Fatalf("loadConfig: %v", err)
+	}
+	if got, want := c.GetDNSServers(), []string{"[2001:db8::1]:53", "[2001:db8::2]:5353"}; !slices.Equal(got, want) {
+		t.Errorf("DNS servers = %v, want %v", got, want)
+	}
+	if blocked, ip := checkIfBlocked([]string{"2a01:358:4014:a00::3"}, c.GetBlockedIPs()); !blocked {
+		t.Errorf("the long upper-case block address did not match: %q in %v", ip, c.GetBlockedIPs())
+	}
+}
+
 // writeMalformedEnv writes a .env that godotenv cannot parse into a new working directory
 func writeMalformedEnv(t *testing.T) {
 	t.Helper()
