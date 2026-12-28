@@ -279,7 +279,9 @@ Script'i yeniden çalıştırın. Yeni binary kurulur ve servis yeniden başlat�
 sudo bash install.sh
 ```
 
-`.env` dosyanız korunur. Ancak nginx site ayarı her çalıştırmada yeniden yazılır. HTTPS kullanıyorsanız script'i ilk kurulumdaki `DOMAIN`, `EMAIL` ve `ENABLE_SSL` değerleriyle çalıştırın. nginx ayarına elle eklediğiniz satırları da yeniden ekleyin.
+`.env` dosyanız ve nginx site dosyanız korunur, bu yüzden HTTPS ve elle eklediğiniz nginx ayarları güncellemeden etkilenmez.
+
+nginx site dosyası yalnızca `DOMAIN` ile dosyada bulunmayan bir domain verirseniz baştan yazılır. Bu durumda HTTPS için `ENABLE_SSL=1` değerini de verin ve elle eklediğiniz satırları yeniden ekleyin.
 
 ## Manuel Kurulum
 

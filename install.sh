@@ -197,18 +197,28 @@ EOF
 	ok "Servis başlatıldı: ${SERVICE_NAME}"
 }
 
-# setupNginx installs nginx and configures a reverse proxy to the local app
-setupNginx() {
-	ensureCommand nginx nginx
-	local serverName="${DOMAIN:-_}"
-	local confPath
-	if [[ -d /etc/nginx/sites-available ]]; then
-		confPath="/etc/nginx/sites-available/${SERVICE_NAME}"
-	else
-		confPath="/etc/nginx/conf.d/${SERVICE_NAME}.conf"
-	fi
+# siteServerNames echoes the server_name values of the nginx site file on one line
+siteServerNames() {
+	sed -n 's/^[[:space:]]*server_name[[:space:]]\{1,\}\([^;]*\);.*/\1/p' "${NGINX_CONF}" | tr '\n' ' '
+}
 
-	cat >"${confPath}" <<EOF
+# siteHasTLS succeeds when the nginx site file serves a certificate
+siteHasTLS() {
+	grep -q '^[[:space:]]*ssl_certificate[[:space:]]' "${NGINX_CONF}"
+}
+
+# keepNginxSite succeeds when an existing site file already serves DOMAIN, or when no DOMAIN is given.
+# Rewriting it would drop the certbot lines and the operator's own directives.
+keepNginxSite() {
+	[[ -f "${NGINX_CONF}" ]] || return 1
+	[[ -n "${DOMAIN}" ]] || return 0
+	[[ " $(siteServerNames) " == *" ${DOMAIN} "* ]]
+}
+
+# writeNginxSite writes the reverse proxy site file
+writeNginxSite() {
+	local serverName="${DOMAIN:-_}"
+	cat >"${NGINX_CONF}" <<EOF
 server {
     listen 80;
     server_name ${serverName};
@@ -222,10 +232,27 @@ server {
     }
 }
 EOF
+}
+
+# setupNginx installs nginx and configures a reverse proxy to the local app
+setupNginx() {
+	ensureCommand nginx nginx
+	if [[ -d /etc/nginx/sites-available ]]; then
+		NGINX_CONF="/etc/nginx/sites-available/${SERVICE_NAME}"
+	else
+		NGINX_CONF="/etc/nginx/conf.d/${SERVICE_NAME}.conf"
+	fi
+
+	if keepNginxSite; then
+		log "nginx site dosyası zaten mevcut, korunuyor: ${NGINX_CONF}"
+	else
+		writeNginxSite
+		log "nginx site dosyası yazıldı: ${NGINX_CONF}"
+	fi
 
 	# Enable the site on Debian-style layouts
 	if [[ -d /etc/nginx/sites-enabled ]]; then
-		ln -sf "${confPath}" "/etc/nginx/sites-enabled/${SERVICE_NAME}"
+		ln -sf "${NGINX_CONF}" "/etc/nginx/sites-enabled/${SERVICE_NAME}"
 		# Drop the default site so server_name _ works predictably
 		rm -f /etc/nginx/sites-enabled/default
 	fi
@@ -259,6 +286,10 @@ setupFirewall() {
 
 # maybeSetupTLS optionally obtains a Let's Encrypt certificate via certbot
 maybeSetupTLS() {
+	if [[ -z "${ENABLE_SSL}" ]] && siteHasTLS; then
+		log "HTTPS zaten kurulu, mevcut ayar korunuyor."
+		return 0
+	fi
 	# Ask interactively only when ENABLE_SSL was not preset and we have a TTY
 	if [[ -z "${ENABLE_SSL}" && -t 0 ]]; then
 		read -r -p "Let's Encrypt ile HTTPS (443) kurulsun mu? [e/H]: " answer
@@ -333,8 +364,11 @@ main() {
 	maybeSetupTLS
 	verifyInstall
 
-	local scheme="http" host="${DOMAIN:-<sunucu-ip>}"
-	[[ "${ENABLE_SSL}" == "1" && -n "${DOMAIN}" ]] && scheme="https"
+	# Read the address from the site file, because a kept file can serve a domain and TLS not given in this run
+	local scheme="http" host
+	host="${DOMAIN:-$(siteServerNames | cut -d ' ' -f 1)}"
+	[[ "${host}" != "_" ]] || host="<sunucu-ip>"
+	if siteHasTLS; then scheme="https"; fi
 	printf '\n'
 	ok "Kurulum tamamlandı."
 	log "Erişim: ${scheme}://${host}/  (servis: ${SERVICE_NAME}, port ${APP_PORT} localhost)"
