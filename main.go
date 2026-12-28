@@ -756,7 +756,7 @@ func allowMethods(handler http.HandlerFunc, methods ...string) http.HandlerFunc 
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !slices.Contains(methods, r.Method) {
 			w.Header().Set("Allow", strings.Join(methods, ", "))
-			writeError(w, http.StatusMethodNotAllowed, "Method not allowed")
+			writeError(w, http.StatusMethodNotAllowed, "Bu endpoint bu HTTP method'unu desteklemiyor")
 			return
 		}
 		handler(w, r)
@@ -771,7 +771,7 @@ func newMux() *http.ServeMux {
 	mux.HandleFunc("/health", allowMethods(handleHealth, http.MethodGet, http.MethodHead))
 	mux.HandleFunc("/config", allowMethods(handleConfig, http.MethodGet, http.MethodHead))
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
-		writeError(w, http.StatusNotFound, "Not found")
+		writeError(w, http.StatusNotFound, "Endpoint bulunamadı")
 	})
 	return mux
 }

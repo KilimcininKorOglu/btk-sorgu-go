@@ -104,7 +104,7 @@ Docker kullanmak için [Docker ile Kurulum](#docker-ile-kurulum), sunucuya syste
 | `/config` | `GET`         | Aktif konfigürasyonu döndürür                    |
 | `/`       | `GET`         | API adını, sürümü ve endpoint listesini döndürür |
 
-Yanıt gövdeleri JSON biçimindedir. `GET` kabul eden endpoint'ler `HEAD` isteğini de kabul eder. Desteklenmeyen bir method HTTP 405 ve `Allow` header'ı, tanımlı olmayan bir path HTTP 404 ve `{"error":"Not found"}` döndürür.
+Yanıt gövdeleri JSON biçimindedir. `GET` kabul eden endpoint'ler `HEAD` isteğini de kabul eder. Desteklenmeyen bir method HTTP 405 ve `Allow` header'ı, tanımlı olmayan bir path HTTP 404 ve `{"error":"Endpoint bulunamadı"}` döndürür.
 
 ### Domain Sorgulama
 
