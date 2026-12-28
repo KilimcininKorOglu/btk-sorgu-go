@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.4.0] - 2026-12-28
+
+### Changed
+- Rename the default branch from `master` to `main`; the download commands in the README use the new name
+
 ## [1.3.0] - 2026-12-28
 
 ### Added
