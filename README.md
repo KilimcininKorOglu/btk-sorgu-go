@@ -120,7 +120,9 @@ curl -X POST "http://localhost:8080/check" \
 
 - İkisi birlikte gönderilirse query parametresi geçerli olur.
 - `POST` gövdesi en fazla 1024 byte olabilir.
-- Domain en fazla 253 karakter olabilir ve yalnızca ASCII karakter içerebilir. Türkçe karakterli domainleri punycode biçiminde (`xn--...`) gönderin.
+- Domain en fazla 253 karakter olabilir.
+- Türkçe karakterli domainler (`çiğköfte.com`) otomatik olarak punycode biçimine (`xn--ikfte-xra1iso.com`) çevrilir. Response'taki `domain` alanı bu biçimi gösterir. Bu domainleri küçük harfle yazın, çünkü dönüşüm standardı `I` harfini `ı` değil `i` olarak okur.
+- `curl` ile `GET` isteğinde Türkçe karakterleri `curl -G --data-urlencode "domain=çiğköfte.com" "http://localhost:8080/check"` biçiminde gönderin.
 - Port içeren girdiler (`example.com:8443`) geçersiz sayılır.
 
 Engellenen bir domain için örnek response:

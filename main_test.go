@@ -45,6 +45,41 @@ func TestCleanDomain(t *testing.T) {
 	}
 }
 
+// TestCleanDomainConvertsToPunycode verifies internationalized names against the values of
+// the WHATWG URL implementation in Node.js, whose rules browsers share
+func TestCleanDomainConvertsToPunycode(t *testing.T) {
+	cases := map[string]string{
+		"çiğköfte.com":                 "xn--ikfte-xra1iso.com",
+		"https://www.münchen.de/a?b=ç": "www.xn--mnchen-3ya.de",
+		"пример.рф":                    "xn--e1afmkfd.xn--p1ai",
+		"faß.de":                       "xn--fa-hia.de",
+		"c\u0327ay.com":                "xn--ay-3ia.com",
+		"ornek\u3002com":               "ornek.com",
+		// ASCII names stay as they are, also with hyphens the conversion would reject
+		"r3---sn-abc.example.com": "r3---sn-abc.example.com",
+	}
+	for input, want := range cases {
+		got := cleanDomain(input)
+		if got != want || !isValidDomain(got) {
+			t.Errorf("cleanDomain(%q) = %q (valid %v), want valid %q", input, got, isValidDomain(got), want)
+		}
+	}
+}
+
+// TestInvalidUnicodeDomainIsRejected verifies hostile non-ASCII input never becomes a valid name
+func TestInvalidUnicodeDomainIsRejected(t *testing.T) {
+	invalid := []string{"ç", "çay.c\xffm", "ç y.com", "çay.com\r\n[WARN]", "ç_ay.com", "çay.com\uff0fpath", "çay\u200d.com", strings.Repeat("ç", 64) + ".com", strings.Repeat("ç", 200000) + ".com"}
+	start := time.Now()
+	for _, d := range invalid {
+		if cleaned := cleanDomain(d); isValidDomain(cleaned) {
+			t.Errorf("%.40q was accepted as %q", d, cleaned)
+		}
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Errorf("rejecting took %v, an oversized name must not be converted", elapsed)
+	}
+}
+
 // TestIsValidDomain verifies RFC 1035 format and length limit
 func TestIsValidDomain(t *testing.T) {
 	valid := []string{"example.com", "a.io", "sub.example.co.uk", "xn--nxasmq6b.com", "blog.example.com", "api.v2.example.com", "a.b.c.d.example.com", "cdn-1.assets.example.io", "example.xn--p1ai", "example.XN--P1AI", "example.xn--vermgensberatung-pwb", "example.xn--" + strings.Repeat("a", 59)}

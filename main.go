@@ -22,9 +22,11 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	"unicode/utf8"
 
 	"github.com/joho/godotenv"
 	"golang.org/x/net/dns/dnsmessage"
+	"golang.org/x/net/idna"
 )
 
 // Build variables (injected via ldflags)
@@ -33,6 +35,9 @@ var (
 	commit    = "unknown"
 	buildDate = "unknown"
 )
+
+// maxDomainLength is the longest domain name DNS allows in text form
+const maxDomainLength = 253
 
 // RFC 1035 compliant domain validation regex (compiled once).
 // The top-level domain is either letters only or a punycode label (xn--).
@@ -561,12 +566,29 @@ func cleanDomain(domain string) string {
 	}
 
 	// A single trailing dot only marks the name as absolute
-	return strings.TrimSuffix(domain, ".")
+	return strings.TrimSuffix(toPunycode(domain), ".")
+}
+
+// toPunycode converts an internationalized domain to the ASCII form that DNS uses, by the
+// same rules as browsers. An ASCII domain is returned unchanged, because the conversion
+// rejects some names that exist in DNS. A name that cannot be converted is also returned
+// unchanged and then fails isValidDomain.
+func toPunycode(domain string) string {
+	runes := utf8.RuneCountInString(domain)
+	// The conversion time grows with the square of the length, so an oversized name is not converted
+	if runes == len(domain) || runes > maxDomainLength {
+		return domain
+	}
+	ascii, err := idna.Lookup.ToASCII(domain)
+	if err != nil {
+		return domain
+	}
+	return ascii
 }
 
 // isValidDomain checks whether the domain format is valid
 func isValidDomain(domain string) bool {
-	if len(domain) == 0 || len(domain) > 253 {
+	if len(domain) == 0 || len(domain) > maxDomainLength {
 		return false
 	}
 	return domainRegex.MatchString(domain)
