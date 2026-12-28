@@ -25,6 +25,7 @@ curl "http://localhost:8080/check?domain=example.com"
 - [Sorun Giderme](#sorun-giderme)
 - [Geliştirme](#geliştirme)
 - [Release Süreci](#release-süreci)
+- [Lisans](#lisans)
 
 ## Özellikler
 
@@ -427,3 +428,7 @@ Sürüm numarası yalnızca git tag'inden gelir ve derleme sırasında binary'ye
 - `checksums.txt`
 
 Diğer platformlar için kaynak koddan derleyin. Sürümler arasındaki değişiklikler [CHANGELOG.md](CHANGELOG.md) dosyasındadır.
+
+## Lisans
+
+Bu proje [MIT Lisansı](LICENSE) ile yayınlanır.
