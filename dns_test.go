@@ -316,6 +316,31 @@ func TestCheckDomainUsesSecondServer(t *testing.T) {
 	}
 }
 
+// TestCheckDomainKeepsItsConfiguration verifies a reload during the DNS query does not change
+// the block list and the location of the running check, and applies to the next one
+func TestCheckDomainKeepsItsConfiguration(t *testing.T) {
+	useEnvDir(t)
+	start := time.Now().Add(-time.Hour)
+	writeEnvAt(t, "BTK_BLOCKED_IPS=203.0.113.7\nSERVER_LOCATION=New\n", start.Add(time.Minute))
+
+	var reload sync.Once
+	server := startFakeDNS(t, func(dnsmessage.Question) fakeAnswer {
+		reload.Do(func() { reloadIfChanged(readableAt(start)) })
+		return fakeAnswer{ips: []string{"195.175.254.2"}}
+	})
+	// The server goroutine reads config, so set the field under the lock instead of replacing config
+	config.mu.Lock()
+	config.DNSServers = []string{server.addr}
+	config.mu.Unlock()
+
+	if got := checkDomain("example.com"); !got.IsBlocked || got.ServerLocation != "Start" {
+		t.Errorf("running check: is_blocked=%v location=%q, want true and Start", got.IsBlocked, got.ServerLocation)
+	}
+	if got := checkDomain("example.com"); got.IsBlocked || got.ServerLocation != "New" {
+		t.Errorf("next check: is_blocked=%v location=%q, want false and New", got.IsBlocked, got.ServerLocation)
+	}
+}
+
 // captureLog collects the log output until the test ends
 func captureLog(t *testing.T) *strings.Builder {
 	t.Helper()

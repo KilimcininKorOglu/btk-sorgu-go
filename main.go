@@ -83,6 +83,25 @@ func (c *Config) GetServerLocation() string {
 	return c.ServerLocation
 }
 
+// configSnapshot holds values that belong to one version of the configuration
+type configSnapshot struct {
+	dnsServers     []string
+	blockedIPs     []string
+	serverLocation string
+}
+
+// snapshot returns copies of all values under one lock. Separate getter calls can return
+// values from before and after a reload.
+func (c *Config) snapshot() configSnapshot {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return configSnapshot{
+		dnsServers:     slices.Clone(c.DNSServers),
+		blockedIPs:     slices.Clone(c.BlockedIPs),
+		serverLocation: c.ServerLocation,
+	}
+}
+
 // loadConfig loads configuration from the .env file and the process environment.
 // A missing .env is valid. A .env that cannot be read or parsed and every invalid
 // list value are returned as an error after the valid values are applied. A list
@@ -299,7 +318,9 @@ func checkDomain(domain string) DNSResponse {
 		return response.failed(codeInvalidDomain, "Geçersiz domain formatı")
 	}
 
-	resolvedIPs, usedServer, err := lookupDomain(domain)
+	// The query can take seconds, and a reload in that time must not mix two configurations
+	settings := config.snapshot()
+	resolvedIPs, usedServer, err := lookupDomain(domain, settings.dnsServers)
 	if errors.Is(err, errDomainNotFound) {
 		return response.failed(codeDomainNotFound, "Domain için DNS kaydı bulunamadı")
 	}
@@ -313,7 +334,7 @@ func checkDomain(domain string) DNSResponse {
 	response.ResolvedIPs = resolvedIPs
 
 	// Block check (from config)
-	isBlocked, blockedIP := checkIfBlocked(resolvedIPs, config.GetBlockedIPs())
+	isBlocked, blockedIP := checkIfBlocked(resolvedIPs, settings.blockedIPs)
 	response.IsBlocked = isBlocked
 	if isBlocked {
 		response.BlockedIP = blockedIP
@@ -324,17 +345,17 @@ func checkDomain(domain string) DNSResponse {
 	// Additional info
 	response.QueryTime = time.Now().Format("15:04:05.000")
 	response.ResponseTimeMs = float64(processingTime.Microseconds()) / 1000.0
-	response.ServerLocation = config.GetServerLocation()
+	response.ServerLocation = settings.serverLocation
 
 	return response
 }
 
-// lookupDomain asks the configured DNS servers in order and returns the addresses with
+// lookupDomain asks the given DNS servers in order and returns the addresses with
 // the server that gave them. A "no such domain" answer is final; every other error
 // is logged and moves on to the next server.
-func lookupDomain(domain string) ([]string, string, error) {
+func lookupDomain(domain string, dnsServers []string) ([]string, string, error) {
 	err := errors.New("no DNS server is configured")
-	for _, dnsServer := range config.GetDNSServers() {
+	for _, dnsServer := range dnsServers {
 		var ips []string
 		ips, err = resolveDNS(domain, dnsServer)
 		if err == nil || errors.Is(err, errDomainNotFound) {
