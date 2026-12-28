@@ -359,6 +359,41 @@ func TestCheckDomainLogsEachFailedServer(t *testing.T) {
 	}
 }
 
+// TestHandleCheckSuccess verifies a completed check returns HTTP 200, a POST body names the
+// domain, and the query parameter wins over the body
+func TestHandleCheckSuccess(t *testing.T) {
+	server := startFakeDNS(t, func(q dnsmessage.Question) fakeAnswer {
+		if q.Name.String() == "blocked.example.com." {
+			return fakeAnswer{ips: []string{"195.175.254.2"}}
+		}
+		return fakeAnswer{ips: []string{"192.0.2.1"}}
+	})
+	useConfig(t, &Config{DNSServers: []string{server.addr}, BlockedIPs: []string{"195.175.254.2"}})
+
+	cases := []struct {
+		method, target, body, domain string
+		blocked                      bool
+	}{
+		{http.MethodGet, "/check?domain=open.example.com", "", "open.example.com", false},
+		{http.MethodGet, "/check?domain=blocked.example.com", "", "blocked.example.com", true},
+		{http.MethodPost, "/check", `{"domain": "blocked.example.com"}`, "blocked.example.com", true},
+		{http.MethodPost, "/check?domain=open.example.com", `{"domain": "blocked.example.com"}`, "open.example.com", false},
+		{http.MethodPost, "/check?domain=open.example.com", "{", "open.example.com", false},
+	}
+	for _, c := range cases {
+		rec := httptest.NewRecorder()
+		handleCheck(rec, httptest.NewRequest(c.method, c.target, strings.NewReader(c.body)))
+		var resp DNSResponse
+		if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil {
+			t.Fatalf("%s %s: %v", c.method, c.target, err)
+		}
+		if rec.Code != http.StatusOK || !resp.Success || resp.Domain != c.domain || resp.IsBlocked != c.blocked {
+			t.Errorf("%s %s %s = %d %+v, want 200 with domain %s and is_blocked %v",
+				c.method, c.target, c.body, rec.Code, resp, c.domain, c.blocked)
+		}
+	}
+}
+
 // TestCheckErrorCodes verifies each failure keeps HTTP 400 and names its cause in error_code
 func TestCheckErrorCodes(t *testing.T) {
 	server := startFakeDNS(t, func(q dnsmessage.Question) fakeAnswer {
