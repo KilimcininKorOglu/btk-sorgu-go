@@ -223,19 +223,20 @@ sudo journalctl -u btk-sorgu -f
 
 Linux ve macOS'ta `make`, Windows'ta `build.bat` kullanın. Yerel geliştirme tüm platformlarda mümkündür; yalnızca release artefaktları Linux'a özeldir.
 
-| Komut               | Açıklama                                                                                 |
-|---------------------|------------------------------------------------------------------------------------------|
-| `make build`        | `bin/btk-sorgu_<GOOS>_<GOARCH>` binary'sini oluşturur.                                   |
-| `make run`          | Build alır ve API sunucusunu başlatır.                                                   |
-| `make test`         | Tüm Go testlerini çalıştırır.                                                            |
-| `make test-race`    | Race detector ile test çalıştırır.                                                       |
-| `make test-cover`   | Coverage ile test çalıştırır.                                                            |
-| `make test-verbose` | Testleri ayrıntılı çıktıyla çalıştırır.                                                  |
-| `make bench`        | Benchmark testlerini çalıştırır.                                                         |
-| `make fmt`          | Go dosyalarını formatlar.                                                                |
-| `make vet`          | `go vet ./...` çalıştırır.                                                               |
-| `make lint`         | Önce `go fmt ./...`, sonra `go vet ./...` çalıştırır. Kaynak dosyalarını değiştirebilir. |
-| `make clean`        | Build çıktısını kaldırır ve `go clean` çalıştırır.                                       |
+| Komut               | Açıklama                                                                                        |
+|---------------------|-------------------------------------------------------------------------------------------------|
+| `make build`        | `bin/btk-sorgu_<GOOS>_<GOARCH>` binary'sini oluşturur.                                          |
+| `make run`          | Build alır ve API sunucusunu başlatır.                                                          |
+| `make test`         | Tüm Go testlerini çalıştırır.                                                                   |
+| `make test-race`    | Race detector ile test çalıştırır.                                                              |
+| `make test-cover`   | Coverage ile test çalıştırır.                                                                   |
+| `make test-verbose` | Testleri ayrıntılı çıktıyla çalıştırır.                                                         |
+| `make bench`        | Benchmark testlerini çalıştırır.                                                                |
+| `make fmt`          | Go dosyalarını formatlar.                                                                       |
+| `make vet`          | `go vet ./...` çalıştırır.                                                                      |
+| `make cyclo`        | Cyclomatic complexity değeri 10'u aşan fonksiyon varsa hata verir.                              |
+| `make lint`         | Sırasıyla `make fmt`, `make vet` ve `make cyclo` çalıştırır. Kaynak dosyalarını değiştirebilir. |
+| `make clean`        | Build çıktısını kaldırır ve `go clean` çalıştırır.                                              |
 
 Windows'ta eşdeğer komutlar `build.bat build`, `build.bat run`, `build.bat help` biçimindedir. Tek bir testi çalıştırmak için `go test -run '^TestName$' .` kullanın.
 

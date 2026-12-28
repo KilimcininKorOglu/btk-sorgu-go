@@ -1,4 +1,4 @@
-.PHONY: build clean test test-race test-cover test-verbose bench run fmt vet lint help
+.PHONY: build clean test test-race test-cover test-verbose bench run fmt vet cyclo lint help
 
 BINARY_NAME=btk-sorgu
 BUILD_DIR=bin
@@ -41,7 +41,11 @@ fmt:
 vet:
 	go vet ./...
 
-lint: fmt vet
+# Fails when any function has a cyclomatic complexity above 10
+cyclo:
+	go run github.com/fzipp/gocyclo/cmd/gocyclo@v0.6.0 -over 10 .
+
+lint: fmt vet cyclo
 
 help:
 	@echo "Kullanılabilir hedefler:"
@@ -55,4 +59,5 @@ help:
 	@echo "  run          - Derler ve sunucuyu başlatır"
 	@echo "  fmt          - Kodu formatlar"
 	@echo "  vet          - go vet çalıştırır"
-	@echo "  lint         - fmt ve vet çalıştırır"
+	@echo "  cyclo        - Cyclomatic complexity değeri 10'u aşan fonksiyonları raporlar"
+	@echo "  lint         - fmt, vet ve cyclo çalıştırır"

@@ -65,9 +65,15 @@ goto %~1
     go vet ./...
     goto end
 
+:cyclo
+    :: Fails when any function has a cyclomatic complexity above 10
+    go run github.com/fzipp/gocyclo/cmd/gocyclo@v0.6.0 -over 10 .
+    goto end
+
 :lint
     call :fmt
     call :vet
+    call :cyclo
     goto end
 
 :help
@@ -82,7 +88,8 @@ goto %~1
     echo   run          - Derler ve sunucuyu başlatır
     echo   fmt          - Kodu formatlar
     echo   vet          - go vet çalıştırır
-    echo   lint         - fmt ve vet çalıştırır
+    echo   cyclo        - Cyclomatic complexity değeri 10'u aşan fonksiyonları raporlar
+    echo   lint         - fmt, vet ve cyclo çalıştırır
     goto end
 
 :end
