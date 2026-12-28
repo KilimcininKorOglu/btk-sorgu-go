@@ -25,11 +25,18 @@ jobs:
         with:
           go-version-file: go.mod
 
+      # The release body is the CHANGELOG section of the tag, not the commit list
+      - name: Extract release notes
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          sed -n "/^## \[${version//./\\.}\]/,/^## \[/{/^## \[/!p;}" CHANGELOG.md > "$RUNNER_TEMP/release-notes.md"
+          grep -q '[^[:space:]]' "$RUNNER_TEMP/release-notes.md" || { echo "::error::CHANGELOG.md has no section for ${version}"; exit 1; }
+
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@e435ccd777264be153ace6237001ef4d979d3a7a # v6
         with:
           distribution: goreleaser
           version: latest
-          args: release --clean
+          args: release --clean --release-notes=${{ runner.temp }}/release-notes.md
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
