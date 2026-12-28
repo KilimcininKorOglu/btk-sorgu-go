@@ -362,6 +362,34 @@ func TestHandleCheckOversizedBody(t *testing.T) {
 	}
 }
 
+// TestHandleCheckBodyErrors verifies a bad POST body gives a message without Go internals,
+// and a too large body is not reported as a JSON format error
+func TestHandleCheckBodyErrors(t *testing.T) {
+	message := func(body string) string {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		handleCheck(rec, httptest.NewRequest(http.MethodPost, "/check", strings.NewReader(body)))
+		var resp DNSResponse
+		if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil {
+			t.Fatalf("decode the response: %v", err)
+		}
+		if rec.Code != http.StatusBadRequest || resp.Success || resp.ErrorCode != "invalid_json" {
+			t.Errorf("%.20q = %d %+v, want 400 with error_code invalid_json", body, rec.Code, resp)
+		}
+		return resp.Error
+	}
+
+	malformed := message("{")
+	for _, body := range []string{"", `["example.com"]`, `{"domain": 5}`} {
+		if got := message(body); got != malformed {
+			t.Errorf("message for %q = %q, want the fixed message %q", body, got, malformed)
+		}
+	}
+	if got := message(`{"domain":"example.com"` + strings.Repeat(" ", 1024) + `}`); got == malformed || !strings.Contains(got, "1024") {
+		t.Errorf("message for a too large body = %q, want one that names the 1024 byte limit", got)
+	}
+}
+
 // TestHandleHealth verifies /health returns a healthy status
 func TestHandleHealth(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/health", nil)

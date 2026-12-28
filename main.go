@@ -595,6 +595,19 @@ func isValidDomain(domain string) bool {
 	return domainRegex.MatchString(domain)
 }
 
+// maxBodyBytes is the largest POST body /check reads
+const maxBodyBytes = 1024
+
+// bodyErrorMessage tells the client how to correct a POST body that could not be decoded.
+// The decoder error is not sent, because it is English text about Go types.
+func bodyErrorMessage(err error) string {
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		return fmt.Sprintf("İstek gövdesi en fazla %d byte olabilir", tooLarge.Limit)
+	}
+	return `Geçersiz JSON gövdesi, beklenen biçim: {"domain": "example.com"}`
+}
+
 // handleCheck is the /check endpoint handler
 func handleCheck(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -613,13 +626,13 @@ func handleCheck(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Domain string `json:"domain"`
 		}
-		// Limit the request body to 1 KB (prevent memory exhaustion)
-		r.Body = http.MaxBytesReader(w, r.Body, 1024)
+		// Limit the request body (prevent memory exhaustion)
+		r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			// JSON parse error - notify the user
 			if domain == "" {
 				response := DNSResponse{Timestamp: time.Now().Unix()}.
-					failed(codeInvalidJSON, "Geçersiz JSON formatı: "+err.Error())
+					failed(codeInvalidJSON, bodyErrorMessage(err))
 				w.WriteHeader(http.StatusBadRequest)
 				if err := json.NewEncoder(w).Encode(response); err != nil {
 					log.Printf("JSON encode hatası: %v", err)
