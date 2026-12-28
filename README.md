@@ -32,7 +32,8 @@ curl "http://localhost:8080/check?domain=example.com"
 
 - BTK DNS sunucuları üzerinden domain engel sorgulama
 - IPv4 ve IPv6 engel sayfası adreslerini tanıma
-- `GET` ve JSON gövdeli `POST` istekleri, JSON response
+- Türkçe karakterli domainleri otomatik olarak punycode biçimine çevirme
+- `GET` ve JSON gövdeli `POST` istekleri, JSON response ve sabit hata kodları
 - `.env` değişikliklerini servisi yeniden başlatmadan uygulayan hot-reload
 - Sağlık kontrolü için `/health`, aktif ayarlar için `/config` endpoint'i
 - Tarayıcıdan kullanım için `/check` endpoint'inde CORS desteği
@@ -44,7 +45,7 @@ curl "http://localhost:8080/check?domain=example.com"
 
 BTK DNS sunucuları, engellenen bir domain için gerçek IP adresi yerine engel sayfasının IP adresini döndürür. API bu farkı şu adımlarla tespit eder:
 
-1. Girdiden `http://` veya `https://` önekini, path, query ve fragment bölümlerini ve sondaki noktayı çıkarır.
+1. Girdiden `http://` veya `https://` önekini, path, query ve fragment bölümlerini ve sondaki noktayı çıkarır. Türkçe karakterli domaini punycode biçimine çevirir.
 2. Domain formatını doğrular.
 3. Domainin IPv4 ve IPv6 adreslerini doğrudan DNS sunucusuna sorar. Makinenin `/etc/hosts` dosyası ve DNS arama ekleri sonucu etkilemez.
 4. Sunucu yanıt vermezse veya hata döndürürse sıradaki sunucuyu dener. "Domain yok" yanıtı kesindir ve başka sunucuya sorulmaz.
@@ -104,7 +105,12 @@ Docker kullanmak için [Docker ile Kurulum](#docker-ile-kurulum), sunucuya syste
 | `/config` | `GET`         | Aktif konfigürasyonu döndürür                    |
 | `/`       | `GET`         | API adını, sürümü ve endpoint listesini döndürür |
 
-Yanıt gövdeleri JSON biçimindedir. `GET` kabul eden endpoint'ler `HEAD` isteğini de kabul eder. Desteklenmeyen bir method HTTP 405 ve `Allow` header'ı, tanımlı olmayan bir path HTTP 404 ve `{"error":"Endpoint bulunamadı"}` döndürür.
+Yanıt gövdeleri JSON biçimindedir. `GET` kabul eden endpoint'ler `HEAD` isteğini de kabul eder.
+
+Aşağıdaki iki yanıt `error_code` alanı içermez:
+
+- Tanımlı olmayan bir path HTTP 404 ve `{"error":"Endpoint bulunamadı"}` döndürür.
+- Desteklenmeyen bir method HTTP 405, `Allow` header'ı ve `{"error":"Bu endpoint bu HTTP method'unu desteklemiyor"}` döndürür.
 
 ### Domain Sorgulama
 
@@ -170,6 +176,8 @@ Başarısız bir sorgu için örnek response:
 | `error`            | string   | Hata açıklaması. Yalnızca `success: false` iken bulunur.                  |
 | `error_code`       | string   | Hatanın sabit kodu. Yalnızca `success: false` iken bulunur.               |
 
+`dns_server`, `resolved_ips`, `query_time`, `response_time_ms` ve `server_location` alanları yalnızca `success: true` iken bulunur.
+
 > **Önemli:** Önce `success` alanını kontrol edin. Başarısız bir sorguda `is_blocked` her zaman `false` olur. Bu değer domainin engelsiz olduğunu göstermez.
 
 `/check` için HTTP durum kodları:
@@ -194,7 +202,7 @@ Bütün `400` yanıtlarında hatanın nedeni `error_code` alanındadır. Program
 `GET /health`
 
 ```json
-{ "status": "healthy", "timestamp": 1764196530, "version": "1.1.0" }
+{ "status": "healthy", "timestamp": 1764196530, "version": "1.4.1" }
 ```
 
 Bu endpoint yalnızca servisin çalıştığını gösterir. BTK DNS sunucularına erişimi kontrol etmez.
@@ -241,7 +249,7 @@ Ayarlar, servisin çalışma dizinindeki `.env` dosyasından veya aynı adlı en
 
 - Geçersiz bir DNS sunucusu veya engel adresi log'a `[WARN]` ile yazılır ve atlanır. Listede geçerli değer kalmazsa önceki liste geçerli kalır.
 - IPv6 adreslerini kısa veya uzun biçimde yazabilirsiniz. Portlu bir IPv6 DNS sunucusunu köşeli parantezle yazın (`[2001:db8::1]:5353`).
-- Her DNS sunucusu için zaman aşımı 5 saniyedir. Bir response en fazla 15 saniye sürebilir, bu yüzden ikiden fazla DNS sunucusu tanımlamayın.
+- En fazla iki DNS sunucusu tanımlayın. Her sunucu için zaman aşımı 5 saniyedir ve bir response en fazla 15 saniye sürebilir. Üç sunucu da yanıt vermezse bağlantı, hata mesajı gönderilmeden kapanır.
 
 ## Docker ile Kurulum
 
@@ -303,7 +311,8 @@ Script şu adımları uygular:
 4. `btk-sorgu` systemd servisini oluşturur ve başlatır.
 5. nginx'i IPv4 ve IPv6 üzerinde 80 portundan `127.0.0.1:8080` adresine reverse proxy olarak ayarlar. SELinux açıksa nginx'in bu adrese bağlanması için `httpd_can_network_relay` iznini verir.
 6. Firewall'da 80 ve 443 portlarını açar.
-7. İstenirse Let's Encrypt sertifikası alır.
+7. İstenirse Let's Encrypt sertifikası alır ve otomatik yenilemeyi açar.
+8. Servisin ve nginx'in `/health` isteğine yanıt verdiğini kontrol eder.
 
 > **Çalıştırmadan önce kontrol edin:**
 >
@@ -324,7 +333,7 @@ Script şu adımları uygular:
 Belirli bir sürümü kurmak için tag'i argüman olarak verin:
 
 ```bash
-sudo bash install.sh v1.1.0
+sudo bash install.sh v1.4.1
 ```
 
 HTTPS ile, soru sormadan kurmak için:
@@ -335,11 +344,22 @@ sudo DOMAIN=sorgu.example.com EMAIL=admin@example.com ENABLE_SSL=1 bash install.
 
 `ENABLE_SSL` verilmezse script terminalde HTTPS kurulumunu sorar. Sertifika alınamazsa kurulum durmaz ve servis HTTP üzerinden çalışır.
 
-### Güncelleme
+### Ayarları Değiştirme
 
-Script'i yeniden çalıştırın. Yeni binary kurulur ve servis yeniden başlatılır.
+Ayarlar `/opt/btk-sorgu-go/.env` dosyasındadır. Dosyanın sahibi `root` olduğu için `sudo` ile düzenleyin:
 
 ```bash
+sudo nano /opt/btk-sorgu-go/.env
+```
+
+`PORT` dışındaki değişiklikler birkaç saniye içinde uygulanır. Değişkenler [Konfigürasyon](#konfigürasyon) bölümündedir.
+
+### Güncelleme
+
+Script'in güncel halini indirip yeniden çalıştırın. Yeni binary kurulur ve servis yeniden başlatılır.
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/KilimcininKorOglu/btk-sorgu-go/main/install.sh
 sudo bash install.sh
 ```
 
@@ -414,6 +434,8 @@ Bu bölüm yalnızca binary'yi ve systemd servisini kurar. Reverse proxy, firewa
    curl "http://127.0.0.1:8080/health"
    ```
 
+Yeni sürüme geçmek için 1. adımı tekrarlayın, 2. adımda yalnızca binary'yi kopyalayan komutu çalıştırın ve servisi `sudo systemctl restart btk-sorgu` ile yeniden başlatın. `.env.example` satırını tekrar çalıştırmayın, çünkü mevcut `.env` dosyanızın üzerine yazar.
+
 RHEL ailesinde şu farkları uygulayın:
 
 - `.env` için kullanılan `install` komutunda ve unit dosyasında `www-data` yerine `nobody` kullanın.
@@ -453,6 +475,7 @@ Güvenlik açığı bildirmek için [SECURITY.md](SECURITY.md) dosyasındaki ad�
 |------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `dns_unreachable` hatası                       | DNS sunucuları bulunduğunuz ağa yanıt vermiyor                                                                           | Servis log'unda `i/o timeout` varsa sorun ağ erişimidir. [Gereksinimler](#gereksinimler) bölümündeki `dig` testini yapın ve servisi yanıt alan bir ağda çalıştırın. |
 | Engelli bir domain `is_blocked: false` dönüyor | Engel DNS tabanlı değil, engel adresi listede yok veya `BTK_DNS_SERVERS` engel uygulamayan bir DNS sunucusunu gösteriyor | `resolved_ips` değerini inceleyin. Yeni bir engel adresi varsa `BTK_BLOCKED_IPS` listesine ekleyin.                                                                 |
+| `curl: (52) Empty reply from server` hatası    | İkiden fazla DNS sunucusu tanımlı ve sunucular yanıt vermiyor                                                            | `BTK_DNS_SERVERS` listesinde en fazla iki sunucu bırakın.                                                                                                           |
 | nginx 502 döndürüyor                           | Servis çalışmıyor veya SELinux nginx'in bağlantısını engelliyor                                                          | `systemctl status btk-sorgu` ile servisi kontrol edin. RHEL ailesinde `sudo setsebool -P httpd_can_network_relay 1` komutunu çalıştırın.                            |
 | `.env` değişikliği uygulanmıyor                | Dosyanın biçimi bozuk, değer geçersiz veya değişen ayar `PORT`                                                           | Log'da `[WARN]` satırı arayın. `PORT` için servisi yeniden başlatın.                                                                                                |
 
@@ -481,10 +504,11 @@ Geliştirme komutları Linux ve macOS'ta `make` ile çalışır:
 | `make security`     | `gosec` ve `govulncheck` ile güvenlik taraması yapar                       |
 | `make clean`        | Build çıktısını siler                                                      |
 
-Tek bir testi çalıştırmak için:
+Tek bir testi veya adı aynı kelimeyle başlayan testleri çalıştırmak için:
 
 ```bash
 make test-one NAME=TestCleanDomain
+make test-one NAME='TestReload.*'
 ```
 
 Testler internet erişimi gerektirmez, DNS testleri yerel bir sahte sunucu kullanır. Uygulama kodu `main.go`, testler `main_test.go` ve `dns_test.go` dosyalarındadır.
@@ -497,7 +521,7 @@ Sürüm numarası yalnızca git tag'inden gelir ve derleme sırasında binary'ye
 /opt/btk-sorgu-go/btk-sorgu_linux_amd64 --version
 ```
 
-`v*` biçimindeki bir tag push edildiğinde GitHub Actions, GoReleaser ile yeni bir release yayınlar. Release şu dosyaları içerir:
+`v*` biçimindeki bir tag push edildiğinde GitHub Actions, GoReleaser ile yeni bir release yayınlar. Release metni [CHANGELOG.md](CHANGELOG.md) dosyasındaki ilgili bölümden alınır. O sürümün bölümü yoksa release yayınlanmaz. Release şu dosyaları içerir:
 
 - `btk-sorgu-go_linux_amd64.tar.gz`
 - `btk-sorgu-go_linux_arm64.tar.gz`
@@ -505,7 +529,7 @@ Sürüm numarası yalnızca git tag'inden gelir ve derleme sırasında binary'ye
 
 Aynı tag için `amd64` ve `arm64` Docker imajı da `X.Y.Z`, `X.Y` ve `latest` etiketleriyle GitHub Container Registry'ye yüklenir.
 
-Diğer platformlar için kaynak koddan derleyin. Sürümler arasındaki değişiklikler [CHANGELOG.md](CHANGELOG.md) dosyasındadır.
+Diğer platformlar için kaynak koddan derleyin.
 
 ## Lisans
 
