@@ -120,15 +120,13 @@ downloadAndInstall() {
 	log "İndiriliyor: ${tag} (${archive})"
 	curl -fsSL -o "${tmp}/${archive}" "${base}/${archive}" || die "Arşiv indirilemedi: ${base}/${archive}"
 
-	# Verify SHA256 against the release checksums file
-	if curl -fsSL -o "${tmp}/checksums.txt" "${base}/checksums.txt" 2>/dev/null; then
-		log "SHA256 doğrulanıyor..."
-		(cd "${tmp}" && grep " ${archive}\$" checksums.txt | sha256sum -c -) ||
-			die "Sağlama toplamı doğrulaması başarısız."
-		ok "Sağlama toplamı doğrulandı."
-	else
-		warn "checksums.txt indirilemedi, sağlama toplamı doğrulaması atlandı."
-	fi
+	# Every release has a checksums file, so an archive that cannot be verified is not installed
+	curl -fsSL -o "${tmp}/checksums.txt" "${base}/checksums.txt" ||
+		die "checksums.txt indirilemedi, arşiv doğrulanamadığı için kurulum durduruldu: ${base}/checksums.txt"
+	log "SHA256 doğrulanıyor..."
+	(cd "${tmp}" && grep " ${archive}\$" checksums.txt | sha256sum -c -) ||
+		die "Sağlama toplamı doğrulaması başarısız."
+	ok "Sağlama toplamı doğrulandı."
 
 	tar -xzf "${tmp}/${archive}" -C "${tmp}" || die "Arşiv açılamadı."
 	[[ -f "${tmp}/btk-sorgu" ]] || die "Arşiv içinde 'btk-sorgu' binary'si bulunamadı."
