@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -117,6 +119,8 @@ func TestConfigGettersReturnCopy(t *testing.T) {
 
 // TestLoadConfigPortNormalization verifies DNS port appending and IPv6 bracketing
 func TestLoadConfigPortNormalization(t *testing.T) {
+	// No .env in the working directory: a missing file is valid configuration
+	t.Chdir(t.TempDir())
 	t.Setenv("BTK_DNS_SERVERS", "8.8.8.8, 9.9.9.9:5353, 2001:4860:4860::8888")
 	t.Setenv("BTK_BLOCKED_IPS", "9.9.9.9")
 	t.Setenv("SERVER_LOCATION", "Test Region")
@@ -138,6 +142,60 @@ func TestLoadConfigPortNormalization(t *testing.T) {
 	}
 	if loc := c.GetServerLocation(); loc != "Test_Region" {
 		t.Errorf("SERVER_LOCATION boşluk normalize edilmedi: %q, want Test_Region", loc)
+	}
+}
+
+// writeMalformedEnv writes a .env that godotenv cannot parse into a new working directory
+func writeMalformedEnv(t *testing.T) {
+	t.Helper()
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile(".env", []byte("BTK_DNS_SERVERS=\"1.1.1.1\n"), 0o600); err != nil {
+		t.Fatalf("write .env: %v", err)
+	}
+}
+
+// TestLoadConfigMalformedEnvKeepsConfig verifies a broken .env is reported and changes nothing
+func TestLoadConfigMalformedEnvKeepsConfig(t *testing.T) {
+	writeMalformedEnv(t)
+	t.Setenv("BTK_DNS_SERVERS", "")
+	t.Setenv("BTK_BLOCKED_IPS", "")
+	t.Setenv("SERVER_LOCATION", "")
+
+	c := &Config{
+		DNSServers:     []string{"1.1.1.1:53"},
+		BlockedIPs:     []string{"9.9.9.9"},
+		ServerLocation: "Kept",
+	}
+	if err := c.loadConfig(); err == nil {
+		t.Fatal("loadConfig returned nil for a malformed .env")
+	}
+	if got := c.GetDNSServers(); !slices.Equal(got, []string{"1.1.1.1:53"}) {
+		t.Errorf("DNS servers changed after a failed load: %v", got)
+	}
+	if got := c.GetBlockedIPs(); !slices.Equal(got, []string{"9.9.9.9"}) {
+		t.Errorf("blocked IPs changed after a failed load: %v", got)
+	}
+	if got := c.GetServerLocation(); got != "Kept" {
+		t.Errorf("server location changed after a failed load: %q", got)
+	}
+}
+
+// TestLoadConfigMalformedEnvAppliesProcessEnv verifies process env values still apply when .env is broken
+func TestLoadConfigMalformedEnvAppliesProcessEnv(t *testing.T) {
+	writeMalformedEnv(t)
+	t.Setenv("BTK_DNS_SERVERS", "8.8.8.8")
+	t.Setenv("BTK_BLOCKED_IPS", "9.9.9.9")
+	t.Setenv("SERVER_LOCATION", "Env Region")
+
+	c := &Config{}
+	if err := c.loadConfig(); err == nil {
+		t.Fatal("loadConfig returned nil for a malformed .env")
+	}
+	if got := c.GetDNSServers(); !slices.Equal(got, []string{"8.8.8.8:53"}) {
+		t.Errorf("DNS servers = %v, want [8.8.8.8:53]", got)
+	}
+	if got := c.GetServerLocation(); got != "Env_Region" {
+		t.Errorf("server location = %q, want Env_Region", got)
 	}
 }
 

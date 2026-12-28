@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net"
@@ -68,30 +69,21 @@ func (c *Config) GetServerLocation() string {
 	return c.ServerLocation
 }
 
-// loadConfig loads configuration from the .env file
+// loadConfig loads configuration from the .env file and the process environment.
+// A missing .env is valid. A .env that cannot be read or parsed is returned as an
+// error after the process environment values are applied.
 func (c *Config) loadConfig() error {
-	// Load the .env file (if present)
-	_ = godotenv.Overload()
+	var envErr error
+	if err := godotenv.Overload(); err != nil && !errors.Is(err, os.ErrNotExist) {
+		envErr = fmt.Errorf(".env okunamadı: %w", err)
+	}
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
 	// DNS servers
 	if dnsServers := os.Getenv("BTK_DNS_SERVERS"); dnsServers != "" {
-		servers := parseCommaSeparated(dnsServers)
-		if len(servers) > 0 {
-			// Append port (if missing)
-			for i, server := range servers {
-				if _, _, err := net.SplitHostPort(server); err != nil {
-					if strings.Contains(server, ":") {
-						// IPv6 address without a port
-						servers[i] = "[" + server + "]:53"
-					} else {
-						// IPv4 address without a port
-						servers[i] = server + ":53"
-					}
-				}
-			}
+		if servers := normalizeDNSServers(parseCommaSeparated(dnsServers)); len(servers) > 0 {
 			c.DNSServers = servers
 		}
 	}
@@ -109,7 +101,22 @@ func (c *Config) loadConfig() error {
 		c.ServerLocation = strings.ReplaceAll(location, " ", "_")
 	}
 
-	return nil
+	return envErr
+}
+
+// normalizeDNSServers appends port 53 to servers without a port and brackets bare IPv6 addresses
+func normalizeDNSServers(servers []string) []string {
+	for i, server := range servers {
+		if _, _, err := net.SplitHostPort(server); err == nil {
+			continue
+		}
+		if strings.Contains(server, ":") {
+			servers[i] = "[" + server + "]:53"
+		} else {
+			servers[i] = server + ":53"
+		}
+	}
+	return servers
 }
 
 // parseCommaSeparated converts a comma-separated string into a slice
