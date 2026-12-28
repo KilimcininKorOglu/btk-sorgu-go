@@ -84,13 +84,7 @@ cp .env.example .env
 make run
 ```
 
-Windows'ta servisi [Docker ile](#docker-ile-kurulum) çalıştırın veya son iki komut yerine şunları kullanın:
-
-```powershell
-copy .env.example .env
-go build -o btk-sorgu.exe .
-.\btk-sorgu.exe
-```
+Windows'ta servisi [Docker ile](#docker-ile-kurulum) çalıştırın veya bu komutları WSL içinde kullanın.
 
 Servis varsayılan olarak 8080 portunda çalışır. Çalıştığını doğrulayın:
 
@@ -282,7 +276,7 @@ docker compose pull && docker compose up -d    # Güncelleme
 docker compose logs -f                         # Canlı log
 ```
 
-İmajı kaynak koddan derlemek için repo dizininde `docker compose up -d --build` komutunu çalıştırın. Bu dizindeki `compose.override.yaml` dosyası hazır imaj yerine yerel derlemeyi seçer.
+İmajı kaynak koddan derlemek için repo dizininde `make docker-up` komutunu çalıştırın. `make docker-down` container'ı kaldırır. Bu dizindeki `compose.override.yaml` dosyası hazır imaj yerine yerel derlemeyi seçer.
 
 ## Sunucuya Kurulum
 
@@ -474,6 +468,10 @@ Geliştirme komutları Linux ve macOS'ta `make` ile çalışır:
 | `make test-race`    | Testleri race detector ile çalıştırır                                      |
 | `make test-cover`   | Testleri coverage ile çalıştırır                                           |
 | `make test-verbose` | Testleri ayrıntılı çıktıyla çalıştırır                                     |
+| `make test-one`     | `NAME` ile verilen tek testi çalıştırır                                    |
+| `make version`      | Derler ve sürüm bilgisini yazdırır                                         |
+| `make docker-up`    | İmajı kaynak koddan derler ve container'ı başlatır                         |
+| `make docker-down`  | Container'ı durdurur ve kaldırır                                           |
 | `make bench`        | Benchmark'ları çalıştırır                                                  |
 | `make fmt`          | Kaynak dosyalarını formatlar                                               |
 | `make vet`          | `go vet` çalıştırır                                                        |
@@ -485,7 +483,7 @@ Geliştirme komutları Linux ve macOS'ta `make` ile çalışır:
 Tek bir testi çalıştırmak için:
 
 ```bash
-go test -count=1 -run '^TestName$' .
+make test-one NAME=TestCleanDomain
 ```
 
 Testler internet erişimi gerektirmez, DNS testleri yerel bir sahte sunucu kullanır. Uygulama kodu `main.go`, testler `main_test.go` ve `dns_test.go` dosyalarındadır.

@@ -1,4 +1,4 @@
-.PHONY: build clean test test-race test-cover test-verbose bench run fmt vet cyclo lint security help
+.PHONY: build clean test test-race test-cover test-verbose test-one bench run version docker-up docker-down fmt vet cyclo lint security help
 
 BINARY_NAME=btk-sorgu
 BUILD_DIR=bin
@@ -29,11 +29,26 @@ test-cover:
 test-verbose:
 	go test -v ./...
 
+# Runs one test: make test-one NAME=TestCleanDomain
+test-one:
+	@test -n "$(NAME)" || { echo "Kullanım: make test-one NAME=TestAdi"; exit 1; }
+	go test -count=1 -v -run '^$(NAME)$$' .
+
 bench:
 	go test -bench=. -benchmem ./...
 
 run: build
 	./$(BUILD_DIR)/$(BINARY_NAME)_$(GOOS)_$(GOARCH)
+
+version: build
+	./$(BUILD_DIR)/$(BINARY_NAME)_$(GOOS)_$(GOARCH) --version
+
+# --wait fails unless the container becomes healthy
+docker-up:
+	docker compose up -d --build --wait --wait-timeout 60
+
+docker-down:
+	docker compose down
 
 fmt:
 	go fmt ./...
@@ -60,8 +75,12 @@ help:
 	@echo "  test-race    - Testleri race detector ile çalıştırır"
 	@echo "  test-cover   - Testleri coverage ile çalıştırır"
 	@echo "  test-verbose - Testleri ayrıntılı çıktıyla çalıştırır"
+	@echo "  test-one     - Tek bir testi çalıştırır (NAME=TestAdi)"
 	@echo "  bench        - Benchmark'ları çalıştırır"
 	@echo "  run          - Derler ve sunucuyu başlatır"
+	@echo "  version      - Derler ve sürüm bilgisini yazdırır"
+	@echo "  docker-up    - İmajı kaynak koddan derler ve container'ı başlatır"
+	@echo "  docker-down  - Container'ı durdurur ve kaldırır"
 	@echo "  fmt          - Kodu formatlar"
 	@echo "  vet          - go vet çalıştırır"
 	@echo "  cyclo        - Cyclomatic complexity değeri 10'u aşan fonksiyonları raporlar"

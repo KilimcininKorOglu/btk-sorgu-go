@@ -50,11 +50,8 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Build
-        run: make build
-
-      - name: Verify binary
-        run: ./bin/btk-sorgu_linux_amd64 --version
+      - name: Build and run the binary
+        run: make version
 
   image:
     runs-on: ubuntu-latest
@@ -63,9 +60,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      # --wait fails unless the container becomes healthy
       - name: Build and start the container
-        run: docker compose up -d --build --wait --wait-timeout 60
+        run: make docker-up
 
       - name: Verify the published port
         run: curl -fsS http://127.0.0.1:8630/health
