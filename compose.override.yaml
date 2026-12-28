@@ -1,0 +1,8 @@
+# Docker Compose reads this file automatically in a repository checkout and builds
+# the image from source. compose.yaml alone uses the published image.
+name: btk-sorgu-go
+
+services:
+  btk-sorgu:
+    image: btk-sorgu-go:local
+    build: .

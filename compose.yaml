@@ -1,0 +1,21 @@
+name: btk-sorgu-go
+
+services:
+  btk-sorgu:
+    image: ghcr.io/kilimcininkoroglu/btk-sorgu-go:${BTK_SORGU_TAG:-latest}
+    restart: unless-stopped
+    ports:
+      # Docker publishes ports past ufw rules, so the default is reachable from this host only
+      - "${BTK_SORGU_BIND:-127.0.0.1}:${BTK_SORGU_PORT:-8630}:8080"
+    environment:
+      # An empty value keeps the application default
+      SERVER_LOCATION: ${SERVER_LOCATION:-}
+      BTK_DNS_SERVERS: ${BTK_DNS_SERVERS:-}
+      BTK_BLOCKED_IPS: ${BTK_BLOCKED_IPS:-}
+    # The application waits up to 30 seconds for in-flight requests
+    stop_grace_period: 35s
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true

@@ -18,6 +18,7 @@ curl "http://localhost:8080/check?domain=example.com"
 - [Hızlı Başlangıç](#hızlı-başlangıç)
 - [API Referansı](#api-referansı)
 - [Konfigürasyon](#konfigürasyon)
+- [Docker ile Kurulum](#docker-ile-kurulum)
 - [Sunucuya Kurulum](#sunucuya-kurulum)
 - [Manuel Kurulum](#manuel-kurulum)
 - [Servis Yönetimi](#servis-yönetimi)
@@ -37,6 +38,7 @@ curl "http://localhost:8080/check?domain=example.com"
 - Tarayıcıdan kullanım için `/check` endpoint'inde CORS desteği
 - `SIGINT` ve `SIGTERM` sinyallerinde graceful shutdown
 - systemd, nginx, firewall ve isteğe bağlı Let's Encrypt adımlarını içeren Linux kurulum script'i
+- `amd64` ve `arm64` için hazır Docker imajı ve Docker Compose dosyası
 
 ## Nasıl Çalışır
 
@@ -58,6 +60,7 @@ BTK DNS sunucuları, engellenen bir domain için gerçek IP adresi yerine engel 
 | BTK DNS sunucularına UDP 53 üzerinden ağ erişimi    | Her zaman                         |
 | Türkiye IP bloklarında çalışan bir sunucu           | Doğru sonuç almak için her zaman  |
 | Linux (`amd64` veya `arm64`), systemd, root yetkisi | Hazır release'i sunucuya kurarken |
+| Docker ve Docker Compose v2                         | Docker ile kurarken               |
 | Go 1.27.5 veya daha yeni bir sürüm                  | Yalnızca kaynak koddan derlerken  |
 
 ## Hızlı Başlangıç
@@ -79,7 +82,7 @@ Servis varsayılan olarak 8080 portunda çalışır. Çalıştığını doğrula
 curl "http://localhost:8080/health"
 ```
 
-Sunucuya kurmak için [Sunucuya Kurulum](#sunucuya-kurulum) bölümüne geçin.
+Docker kullanmak için [Docker ile Kurulum](#docker-ile-kurulum), sunucuya systemd servisi olarak kurmak için [Sunucuya Kurulum](#sunucuya-kurulum) bölümüne geçin.
 
 ## API Referansı
 
@@ -148,7 +151,7 @@ Başarısız bir sorgu için örnek response:
 | `dns_server`       | string   | Yanıt veren DNS sunucusu. Port 53 ise yazılmaz.                           |
 | `resolved_ips`     | string[] | DNS sunucusunun döndürdüğü IP adresleri                                   |
 | `blocked_ip`       | string   | Eşleşen engel adresi. Yalnızca engelli domainlerde bulunur.               |
-| `query_time`       | string   | Sorgunun bittiği an, sunucunun yerel saatiyle                             |
+| `query_time`       | string   | Sorgunun bittiği an, sunucunun yerel saatiyle (Docker'da UTC)             |
 | `response_time_ms` | number   | Sorgu süresi (milisaniye)                                                 |
 | `server_location`  | string   | `SERVER_LOCATION` değeri                                                  |
 | `error`            | string   | Hata açıklaması. Yalnızca `success: false` iken bulunur.                  |
@@ -214,6 +217,41 @@ Ayarlar, servisin çalışma dizinindeki `.env` dosyasından veya aynı adlı en
 
 - IPv6 engel adreslerini kısaltılmış standart biçimde yazın (`2a01:358:4014:a00::3`). Adresler metin olarak karşılaştırılır.
 - Her DNS sunucusu için zaman aşımı 5 saniyedir. Bir response en fazla 15 saniye sürebilir, bu yüzden ikiden fazla DNS sunucusu tanımlamayın.
+
+## Docker ile Kurulum
+
+`compose.yaml` dosyasını boş bir dizine indirin ve servisi başlatın:
+
+```bash
+mkdir btk-sorgu && cd btk-sorgu
+curl -fsSLO https://raw.githubusercontent.com/KilimcininKorOglu/btk-sorgu-go/master/compose.yaml
+docker compose up -d
+curl "http://127.0.0.1:8630/health"
+```
+
+İmaj `ghcr.io/kilimcininkoroglu/btk-sorgu-go` adresinden indirilir. Container root olmayan bir kullanıcıyla ve salt okunur dosya sistemiyle çalışır.
+
+Ayarları değiştirmek için `compose.yaml` ile aynı dizinde bir `.env` dosyası oluşturun:
+
+| Değişken                                                | Varsayılan  | Açıklama                                         |
+|---------------------------------------------------------|-------------|--------------------------------------------------|
+| `BTK_SORGU_PORT`                                        | `8630`      | Host üzerindeki port                             |
+| `BTK_SORGU_BIND`                                        | `127.0.0.1` | Portun açılacağı host adresi                     |
+| `BTK_SORGU_TAG`                                         | `latest`    | İmaj sürümü, `v` öneki olmadan (örneğin `X.Y.Z`) |
+| `SERVER_LOCATION`, `BTK_DNS_SERVERS`, `BTK_BLOCKED_IPS` |             | [Konfigürasyon](#konfigürasyon) bölümündeki gibi |
+
+- Docker'da hot-reload çalışmaz. `.env` dosyasını değiştirdikten sonra `docker compose up -d` komutunu yeniden çalıştırın.
+- `PORT` değişkeni Docker'da kullanılmaz. Portu `BTK_SORGU_PORT` ile değiştirin.
+- Servise başka makinelerden erişmek için önüne HTTPS sağlayan bir reverse proxy koyun. `BTK_SORGU_BIND=0.0.0.0` portu doğrudan ağa açar ve Docker'ın açtığı portlar `ufw` kurallarını atlar.
+
+Yeni sürüme geçmek ve log'ları izlemek için:
+
+```bash
+docker compose pull && docker compose up -d    # Güncelleme
+docker compose logs -f                         # Canlı log
+```
+
+İmajı kaynak koddan derlemek için repo dizininde `docker compose up -d --build` komutunu çalıştırın. Bu dizindeki `compose.override.yaml` dosyası hazır imaj yerine yerel derlemeyi seçer.
 
 ## Sunucuya Kurulum
 
@@ -373,7 +411,7 @@ Servis durdurulunca yeni bağlantı kabul etmez ve devam eden isteklerin bitmesi
 
 API'de kimlik doğrulama yoktur. Servisi internete açmadan önce şunları değerlendirin:
 
-- **Port erişimi:** Servis bütün ağ arayüzlerini dinler. `install.sh` firewall'da 8080 portunu açmaz. Manuel kurulumda bu portu dışarıya kapatın.
+- **Port erişimi:** Servis bütün ağ arayüzlerini dinler. `install.sh` firewall'da 8080 portunu açmaz. Manuel kurulumda bu portu dışarıya kapatın. Docker kurulumunda port yalnızca `127.0.0.1` adresine açılır.
 - **Rate limiting:** Her geçerli `/check` isteği dışarıya DNS sorgusu gönderir ve uygulamada istek sınırı yoktur. Sınırı reverse proxy üzerinde tanımlayın (örneğin nginx `limit_req`). `install.sh` bu sınırı eklemez.
 - **`/config` ve `/` endpoint'leri:** DNS sunucularını ve engel adreslerini herkese gösterir. Gerekirse erişimi reverse proxy üzerinde kısıtlayın.
 - **CORS:** `/check` bütün origin'lere açıktır (`Access-Control-Allow-Origin: *`).
@@ -429,6 +467,8 @@ Sürüm numarası yalnızca git tag'inden gelir ve derleme sırasında binary'ye
 - `btk-sorgu-go_linux_amd64.tar.gz`
 - `btk-sorgu-go_linux_arm64.tar.gz`
 - `checksums.txt`
+
+Aynı tag için `amd64` ve `arm64` Docker imajı da `X.Y.Z`, `X.Y` ve `latest` etiketleriyle GitHub Container Registry'ye yüklenir.
 
 Diğer platformlar için kaynak koddan derleyin. Sürümler arasındaki değişiklikler [CHANGELOG.md](CHANGELOG.md) dosyasındadır.
 
