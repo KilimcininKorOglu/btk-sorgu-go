@@ -44,10 +44,11 @@ curl "http://localhost:8080/check?domain=example.com"
 
 BTK DNS sunucuları, engellenen bir domain için gerçek IP adresi yerine engel sayfasının IP adresini döndürür. API bu farkı şu adımlarla tespit eder:
 
-1. Girdiden `http://` veya `https://` önekini ve path bölümünü çıkarır.
+1. Girdiden `http://` veya `https://` önekini, path, query ve fragment bölümlerini ve sondaki noktayı çıkarır.
 2. Domain formatını doğrular.
-3. DNS sunucularını sırayla dener ve ilk başarılı yanıtı kullanır.
-4. Dönen IP adreslerini `BTK_BLOCKED_IPS` listesiyle karşılaştırır.
+3. Domainin IPv4 ve IPv6 adreslerini doğrudan DNS sunucusuna sorar. Makinenin `/etc/hosts` dosyası ve DNS arama ekleri sonucu etkilemez.
+4. Sunucu yanıt vermezse veya hata döndürürse sıradaki sunucuyu dener. "Domain yok" yanıtı kesindir ve başka sunucuya sorulmaz.
+5. Dönen IP adreslerini `BTK_BLOCKED_IPS` listesiyle karşılaştırır.
 
 `www.` öneki korunur. `www.example.com` ve `example.com` ayrı DNS kayıtlarıdır, bu yüzden ayrı ayrı sorgulanır.
 
@@ -62,7 +63,7 @@ BTK DNS sunucuları, engellenen bir domain için gerçek IP adresi yerine engel 
 | Docker ve Docker Compose v2                                             | Docker ile kurarken               |
 | Go 1.27.5 veya daha yeni bir sürüm                                      | Yalnızca kaynak koddan derlerken  |
 
-> **Ağ erişimi:** Varsayılan DNS sunucuları (`195.175.39.39` ve `195.175.39.40`) Türk Telekom'a aittir ve her ağa yanıt vermez. Türkiye'de bir IP adresi kullanmak tek başına yeterli değildir. Aralık 2026'da yapılan ölçümde Türk Telekom ve Türkiye'deki hosting ağlarının çoğu yanıt aldı. Superonline, TurkNet ve Almanya'daki ağlar yanıt alamadı.
+> **Ağ erişimi:** Varsayılan DNS sunucuları (`195.175.39.39` ve `195.175.39.40`) Türk Telekom'a aittir ve her ağa yanıt vermez. Türkiye'de bir IP adresi kullanmak tek başına yeterli değildir. Aralık 2026'da yapılan ölçümde Türk Telekom ve Türkiye'deki hosting ağlarının çoğu yanıt aldı. Superonline, TurkNet ve Almanya'daki ağlar yanıt alamadı. UDP yanıtına sığmayan kayıtlar TCP 53 üzerinden yeniden sorulur.
 
 Kurulumdan önce servisin çalışacağı makinede erişimi test edin:
 
@@ -103,7 +104,7 @@ Docker kullanmak için [Docker ile Kurulum](#docker-ile-kurulum), sunucuya syste
 | `/config` | `GET`         | Aktif konfigürasyonu döndürür                    |
 | `/`       | `GET`         | API adını, sürümü ve endpoint listesini döndürür |
 
-Yanıt gövdeleri JSON biçimindedir. Tanımlı olmayan bir path HTTP 404 ve `{"error":"Not found"}` döndürür.
+Yanıt gövdeleri JSON biçimindedir. `GET` kabul eden endpoint'ler `HEAD` isteğini de kabul eder. Desteklenmeyen bir method HTTP 405 ve `Allow` header'ı, tanımlı olmayan bir path HTTP 404 ve `{"error":"Not found"}` döndürür.
 
 ### Domain Sorgulama
 
@@ -147,7 +148,8 @@ Başarısız bir sorgu için örnek response:
   "timestamp": 1764196530,
   "success": false,
   "is_blocked": false,
-  "error": "Geçersiz domain formatı"
+  "error": "Geçersiz domain formatı",
+  "error_code": "invalid_domain"
 }
 ```
 
@@ -164,6 +166,7 @@ Başarısız bir sorgu için örnek response:
 | `response_time_ms` | number   | Sorgu süresi (milisaniye)                                                 |
 | `server_location`  | string   | `SERVER_LOCATION` değeri                                                  |
 | `error`            | string   | Hata açıklaması. Yalnızca `success: false` iken bulunur.                  |
+| `error_code`       | string   | Hatanın sabit kodu. Yalnızca `success: false` iken bulunur.               |
 
 > **Önemli:** Önce `success` alanını kontrol edin. Başarısız bir sorguda `is_blocked` her zaman `false` olur. Bu değer domainin engelsiz olduğunu göstermez.
 
@@ -174,7 +177,15 @@ Başarısız bir sorgu için örnek response:
 | `200` | Sorgu tamamlandı. Sonuç `is_blocked` alanındadır.                                           |
 | `400` | Domain boş veya geçersiz, JSON bozuk, gövde çok büyük ya da DNS çözümlemesi başarısız oldu. |
 
-Var olmayan bir domain de DNS çözümlemesi başarısız olduğu için `400` döndürür.
+Bütün `400` yanıtlarında hatanın nedeni `error_code` alanındadır. Programınızda `error` metnini değil bu kodu kullanın:
+
+| `error_code`       | Neden                                                        |
+|--------------------|--------------------------------------------------------------|
+| `domain_required`  | Domain gönderilmedi                                          |
+| `invalid_domain`   | Domain formatı geçersiz                                      |
+| `invalid_json`     | `POST` gövdesi okunamadı veya 1024 byte sınırını aştı        |
+| `domain_not_found` | DNS sunucusu yanıt verdi, ancak domainin IP adresi kaydı yok |
+| `dns_unreachable`  | Hiçbir DNS sunucusundan geçerli yanıt alınamadı              |
 
 ### Sağlık Kontrolü
 
@@ -198,6 +209,8 @@ Bu endpoint yalnızca servisin çalıştığını gösterir. BTK DNS sunucuları
   "hot_reload": true
 }
 ```
+
+`hot_reload`, servisin çalışma dizininde `.env` dosyası varsa `true` olur.
 
 ## Konfigürasyon
 
@@ -224,7 +237,8 @@ Ayarlar, servisin çalışma dizinindeki `.env` dosyasından veya aynı adlı en
 
 **Değer yazarken**
 
-- IPv6 engel adreslerini kısaltılmış standart biçimde yazın (`2a01:358:4014:a00::3`). Adresler metin olarak karşılaştırılır.
+- Geçersiz bir DNS sunucusu veya engel adresi log'a `[WARN]` ile yazılır ve atlanır. Listede geçerli değer kalmazsa önceki liste geçerli kalır.
+- IPv6 adreslerini kısa veya uzun biçimde yazabilirsiniz. Portlu bir IPv6 DNS sunucusunu köşeli parantezle yazın (`[2001:db8::1]:5353`).
 - Her DNS sunucusu için zaman aşımı 5 saniyedir. Bir response en fazla 15 saniye sürebilir, bu yüzden ikiden fazla DNS sunucusu tanımlamayın.
 
 ## Docker ile Kurulum
@@ -282,10 +296,10 @@ sudo bash install.sh
 Script şu adımları uygular:
 
 1. Dağıtımı ve işlemci mimarisini algılar.
-2. Release arşivini indirir ve SHA256 değerini `checksums.txt` ile doğrular. `checksums.txt` indirilemezse uyarı verir ve doğrulamayı atlar.
+2. Release arşivini indirir ve SHA256 değerini `checksums.txt` ile doğrular. Doğrulama yapılamazsa kurulum durur.
 3. Binary'yi ve `.env` dosyasını `/opt/btk-sorgu-go` dizinine kurar. Mevcut `.env` dosyasını değiştirmez.
 4. `btk-sorgu` systemd servisini oluşturur ve başlatır.
-5. nginx'i 80 portundan `127.0.0.1:8080` adresine reverse proxy olarak ayarlar.
+5. nginx'i IPv4 ve IPv6 üzerinde 80 portundan `127.0.0.1:8080` adresine reverse proxy olarak ayarlar. SELinux açıksa nginx'in bu adrese bağlanması için `httpd_can_network_relay` iznini verir.
 6. Firewall'da 80 ve 443 portlarını açar.
 7. İstenirse Let's Encrypt sertifikası alır.
 
@@ -327,6 +341,8 @@ sudo bash install.sh
 ```
 
 `.env` dosyanız ve nginx site dosyanız korunur, bu yüzden HTTPS ve elle eklediğiniz nginx ayarları güncellemeden etkilenmez.
+
+Eski sürümlerin yazdığı site dosyası yalnızca IPv4 dinler. IPv6 için dosyadaki `listen 80;` satırının altına `listen [::]:80;` satırını ekleyin.
 
 nginx site dosyası yalnızca `DOMAIN` ile dosyada bulunmayan bir domain verirseniz baştan yazılır. Bu durumda HTTPS için `ENABLE_SSL=1` değerini de verin ve elle eklediğiniz satırları yeniden ekleyin.
 
@@ -399,6 +415,7 @@ RHEL ailesinde şu farkları uygulayın:
 
 - `chown` komutunda ve unit dosyasında `www-data` yerine `nobody` kullanın.
 - `ProtectSystem=full` yazın ve `ReadWritePaths` satırını silin.
+- nginx kullanıyorsanız servise bağlanmasına izin verin: `sudo setsebool -P httpd_can_network_relay 1`. İzin yoksa nginx 502 döndürür.
 - SELinux binary'nin çalışmasını engellerse dosya etiketini ayarlayın:
 
   ```bash
@@ -425,13 +442,16 @@ API'de kimlik doğrulama yoktur. Servisi internete açmadan önce şunları değ
 - **`/config` ve `/` endpoint'leri:** DNS sunucularını ve engel adreslerini herkese gösterir. Gerekirse erişimi reverse proxy üzerinde kısıtlayın.
 - **CORS:** `/check` bütün origin'lere açıktır (`Access-Control-Allow-Origin: *`).
 
+Güvenlik açığı bildirmek için [SECURITY.md](SECURITY.md) dosyasındaki adımları izleyin.
+
 ## Sorun Giderme
 
 | Belirti                                        | Olası neden                                                                                                              | Çözüm                                                                                                                                                               |
 |------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `DNS çözümlemesi başarısız` hatası             | Domain yok veya DNS sunucuları bulunduğunuz ağa yanıt vermiyor                                                           | Servis log'unda `i/o timeout` varsa sorun ağ erişimidir. [Gereksinimler](#gereksinimler) bölümündeki `dig` testini yapın ve servisi yanıt alan bir ağda çalıştırın. |
+| `dns_unreachable` hatası                       | DNS sunucuları bulunduğunuz ağa yanıt vermiyor                                                                           | Servis log'unda `i/o timeout` varsa sorun ağ erişimidir. [Gereksinimler](#gereksinimler) bölümündeki `dig` testini yapın ve servisi yanıt alan bir ağda çalıştırın. |
 | Engelli bir domain `is_blocked: false` dönüyor | Engel DNS tabanlı değil, engel adresi listede yok veya `BTK_DNS_SERVERS` engel uygulamayan bir DNS sunucusunu gösteriyor | `resolved_ips` değerini inceleyin. Yeni bir engel adresi varsa `BTK_BLOCKED_IPS` listesine ekleyin.                                                                 |
-| `.env` değişikliği uygulanmıyor                | Dosyanın biçimi bozuk veya değişen ayar `PORT`                                                                           | Log'da `[WARN]` satırı arayın. `PORT` için servisi yeniden başlatın.                                                                                                |
+| nginx 502 döndürüyor                           | Servis çalışmıyor veya SELinux nginx'in bağlantısını engelliyor                                                          | `systemctl status btk-sorgu` ile servisi kontrol edin. RHEL ailesinde `sudo setsebool -P httpd_can_network_relay 1` komutunu çalıştırın.                            |
+| `.env` değişikliği uygulanmıyor                | Dosyanın biçimi bozuk, değer geçersiz veya değişen ayar `PORT`                                                           | Log'da `[WARN]` satırı arayın. `PORT` için servisi yeniden başlatın.                                                                                                |
 
 ## Geliştirme
 
@@ -451,6 +471,7 @@ Linux ve macOS'ta `make`, Windows'ta `build.bat` kullanın. Hedef adları aynıd
 | `make vet`          | `go vet` çalıştırır                                                        |
 | `make cyclo`        | Cyclomatic complexity değeri 10'u aşan bir fonksiyon varsa hata verir      |
 | `make lint`         | `fmt`, `vet` ve `cyclo` hedeflerini çalıştırır. Dosyaları değiştirebilir.  |
+| `make security`     | `gosec` ve `govulncheck` ile güvenlik taraması yapar                       |
 | `make clean`        | Build çıktısını siler                                                      |
 
 `build.bat build` çıktısı `bin\btk-sorgu.exe` dosyasıdır.
@@ -461,7 +482,7 @@ Tek bir testi çalıştırmak için:
 go test -count=1 -run '^TestName$' .
 ```
 
-Testler ağ erişimi gerektirmez. Uygulama kodu `main.go`, testler `main_test.go` dosyasındadır.
+Testler internet erişimi gerektirmez, DNS testleri yerel bir sahte sunucu kullanır. Uygulama kodu `main.go`, testler `main_test.go` ve `dns_test.go` dosyalarındadır.
 
 ## Release Süreci
 
