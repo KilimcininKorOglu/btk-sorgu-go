@@ -215,10 +215,13 @@ keepNginxSite() {
 
 # writeNginxSite writes the reverse proxy site file
 writeNginxSite() {
-	local serverName="${DOMAIN:-_}"
+	local serverName="${DOMAIN:-_}" listenIPv6=""
+	# nginx refuses to start with an IPv6 listener when the kernel has IPv6 disabled
+	[[ ! -e /proc/net/if_inet6 ]] || listenIPv6="    listen [::]:80;"
 	cat >"${NGINX_CONF}" <<EOF
 server {
     listen 80;
+${listenIPv6}
     server_name ${serverName};
 
     location / {
