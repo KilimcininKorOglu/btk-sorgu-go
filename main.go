@@ -635,15 +635,6 @@ func handleConfig(w http.ResponseWriter, r *http.Request) {
 // handleRoot is the / endpoint handler
 func handleRoot(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	if r.URL.Path != "/" {
-		w.WriteHeader(http.StatusNotFound)
-		if err := json.NewEncoder(w).Encode(map[string]any{
-			"error": "Not found",
-		}); err != nil {
-			log.Printf("JSON encode hatası: %v", err)
-		}
-		return
-	}
 	if err := json.NewEncoder(w).Encode(map[string]any{
 		"name":        "BTK Engel Kontrol API",
 		"version":     version,
@@ -663,6 +654,40 @@ func handleRoot(w http.ResponseWriter, r *http.Request) {
 	}); err != nil {
 		log.Printf("JSON encode hatası: %v", err)
 	}
+}
+
+// writeError writes a JSON error response with the given status
+func writeError(w http.ResponseWriter, status int, message string) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	if err := json.NewEncoder(w).Encode(map[string]string{"error": message}); err != nil {
+		log.Printf("JSON encode hatası: %v", err)
+	}
+}
+
+// allowMethods answers every method that is not listed with HTTP 405 and an Allow header
+func allowMethods(handler http.HandlerFunc, methods ...string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !slices.Contains(methods, r.Method) {
+			w.Header().Set("Allow", strings.Join(methods, ", "))
+			writeError(w, http.StatusMethodNotAllowed, "Method not allowed")
+			return
+		}
+		handler(w, r)
+	}
+}
+
+// newMux registers the endpoints with the methods they support
+func newMux() *http.ServeMux {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/{$}", allowMethods(handleRoot, http.MethodGet, http.MethodHead))
+	mux.HandleFunc("/check", allowMethods(handleCheck, http.MethodGet, http.MethodHead, http.MethodPost, http.MethodOptions))
+	mux.HandleFunc("/health", allowMethods(handleHealth, http.MethodGet, http.MethodHead))
+	mux.HandleFunc("/config", allowMethods(handleConfig, http.MethodGet, http.MethodHead))
+	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
+		writeError(w, http.StatusNotFound, "Not found")
+	})
+	return mux
 }
 
 func main() {
@@ -686,15 +711,9 @@ func main() {
 		port = "8080"
 	}
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("/", handleRoot)
-	mux.HandleFunc("/check", handleCheck)
-	mux.HandleFunc("/health", handleHealth)
-	mux.HandleFunc("/config", handleConfig)
-
 	server := &http.Server{
 		Addr:        ":" + port,
-		Handler:     mux,
+		Handler:     newMux(),
 		ReadTimeout: 10 * time.Second,
 		// Worst case is 2 DNS servers x 5s = 10s; leave margin for encoding and network write
 		WriteTimeout: 15 * time.Second,

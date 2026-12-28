@@ -363,20 +363,54 @@ func TestHandleConfig(t *testing.T) {
 	}
 }
 
-// TestHandleRoot verifies the root path returns info and an unknown path returns 404
-func TestHandleRoot(t *testing.T) {
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
+// request sends one request through the registered routes
+func request(method, target string) *httptest.ResponseRecorder {
 	rec := httptest.NewRecorder()
-	handleRoot(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Errorf("kök yol kodu = %d, want 200", rec.Code)
-	}
+	newMux().ServeHTTP(rec, httptest.NewRequest(method, target, nil))
+	return rec
+}
 
-	reqNF := httptest.NewRequest(http.MethodGet, "/bilinmeyen", nil)
-	recNF := httptest.NewRecorder()
-	handleRoot(recNF, reqNF)
-	if recNF.Code != http.StatusNotFound {
-		t.Errorf("bilinmeyen yol kodu = %d, want 404", recNF.Code)
+// TestRoutesAllowDocumentedMethods verifies the documented methods and HEAD reach their endpoint
+func TestRoutesAllowDocumentedMethods(t *testing.T) {
+	cases := []struct {
+		method, target string
+		want           int
+	}{
+		{http.MethodGet, "/", http.StatusOK},
+		{http.MethodHead, "/", http.StatusOK},
+		{http.MethodGet, "/health", http.StatusOK},
+		{http.MethodHead, "/health", http.StatusOK},
+		{http.MethodGet, "/config", http.StatusOK},
+		{http.MethodOptions, "/check", http.StatusOK},
+		{http.MethodGet, "/check", http.StatusBadRequest},
+		{http.MethodPost, "/check", http.StatusBadRequest},
+		{http.MethodGet, "/unknown", http.StatusNotFound},
+	}
+	for _, c := range cases {
+		if rec := request(c.method, c.target); rec.Code != c.want {
+			t.Errorf("%s %s = %d, want %d", c.method, c.target, rec.Code, c.want)
+		}
+	}
+}
+
+// TestRoutesRejectOtherMethods verifies an unsupported method gets a JSON 405 with an Allow header (RFC 9110)
+func TestRoutesRejectOtherMethods(t *testing.T) {
+	cases := []struct{ method, target, allow string }{
+		{http.MethodPut, "/check?domain=not_valid", "GET, HEAD, POST, OPTIONS"},
+		{http.MethodDelete, "/check", "GET, HEAD, POST, OPTIONS"},
+		{http.MethodPost, "/health", "GET, HEAD"},
+		{http.MethodDelete, "/config", "GET, HEAD"},
+		{http.MethodPut, "/", "GET, HEAD"},
+	}
+	for _, c := range cases {
+		rec := request(c.method, c.target)
+		if rec.Code != http.StatusMethodNotAllowed || rec.Header().Get("Allow") != c.allow {
+			t.Errorf("%s %s = %d with Allow %q, want 405 with %q", c.method, c.target, rec.Code, rec.Header().Get("Allow"), c.allow)
+		}
+		var body map[string]any
+		if err := json.NewDecoder(rec.Body).Decode(&body); err != nil || body["error"] == "" {
+			t.Errorf("%s %s has no JSON error body: %v %v", c.method, c.target, body, err)
+		}
 	}
 }
 
