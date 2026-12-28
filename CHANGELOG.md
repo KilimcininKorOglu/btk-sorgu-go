@@ -2,6 +2,41 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.3.0] - 2026-12-28
+
+### Added
+- Accept internationalized domains such as `çiğköfte.com` and convert them to punycode
+- `error_code` field in failed `/check` responses, so a client can tell a missing domain from an unreachable DNS server
+
+### Changed
+- Unsupported HTTP methods get a JSON 405 response with an `Allow` header
+- Installer: root owns the install directory, the binary and `.env`, so editing `.env` needs `sudo`; an update applies this to existing servers
+- Remove `build.bat`; on Windows use Docker or `go build`
+- Run every development and CI command through `make`
+- Scan with gosec and govulncheck on every push and weekly, and let Dependabot propose updates
+- Pin the GoReleaser version in the release workflow
+- Add a security policy with private vulnerability reporting
+- Correct the network requirement for the default DNS servers in the README
+
+### Fixed
+- Query the DNS server directly, so the hosts file and search suffixes no longer cause false "not blocked" results
+- Ask again over TCP when a DNS reply does not fit in UDP
+- Accept domains with a punycode top-level domain
+- Strip the query, the fragment and a trailing dot from the domain input
+- Report and skip invalid DNS server and block-page addresses instead of using them silently
+- Use one configuration for a whole check, so a reload during the query cannot report a blocked domain as not blocked
+- Log every DNS server that fails, also when a later one answers
+- Return clear messages for an unreadable or oversized POST body
+- Reload `.env` when an older backup is restored and after its permissions are corrected
+- Report `hot_reload` as true only when a `.env` file exists
+- Installer: stop when the release archive cannot be verified
+- Installer: open the configured SSH ports before enabling ufw or firewalld, and stop when they cannot be read
+- Installer: serve the API on the server IP when no domain is given
+- Installer: start the certificate renewal timer on the RHEL family
+- Installer: continue on HTTP when certbot cannot be installed
+- Installer: let nginx reach the application under SELinux
+- Installer: serve the nginx site over IPv6 too
+
 ## [1.2.0] - 2026-12-28
 
 ### Added
